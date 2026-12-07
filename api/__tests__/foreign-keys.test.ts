@@ -104,7 +104,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
                 rowsAffected: [1],
             } as any);
 
-            // Mock items query - includes WHERE is_archived = 0
+            // Mock items query - includes WHERE is_archived = false
             mockExecuteQuery.mockResolvedValueOnce({
                 recordset: [
                     {
@@ -173,9 +173,9 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             expect(context.res?.body.items[0].accounts).toHaveLength(2);
             expect(context.res?.body.items[1].accounts).toHaveLength(1);
 
-            // Verify query includes is_archived = 0 filter
+            // Verify query includes is_archived = false filter
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('is_archived = 0');
+            expect(itemsQuery).toContain('is_archived = false');
         });
 
         it('should return empty array when client has no non-archived items', async () => {
@@ -230,10 +230,10 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             await clientItemsHandler(context, req as any);
 
-            // Verify query includes WHERE client_id = @clientId
+            // Verify query includes WHERE client_id = $1
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('WHERE client_id = @clientId');
-            expect(mockExecuteQuery.mock.calls[1][1]).toEqual({ clientId: 5 });
+            expect(itemsQuery).toContain('WHERE client_id = $1');
+            expect(mockExecuteQuery.mock.calls[1][1]).toEqual([5]);
         });
     });
 
@@ -245,7 +245,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
                 params: { id: '15' } 
             });
 
-            // Mock item exists with is_archived = 0
+            // Mock item exists with is_archived = false
             mockExecuteQuery.mockResolvedValueOnce({
                 recordset: [{
                     item_id: 15,
@@ -329,10 +329,10 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             await itemsHandler(context, req as any);
 
-            // Verify query includes WHERE item_id = @itemId
+            // Verify query includes WHERE item_id = $1
             const accountsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(accountsQuery).toContain('WHERE item_id = @itemId');
-            expect(mockExecuteQuery.mock.calls[1][1]).toEqual({ itemId: 20 });
+            expect(accountsQuery).toContain('WHERE item_id = $1');
+            expect(mockExecuteQuery.mock.calls[1][1]).toEqual([20]);
         });
 
         it('should return accounts grouped by item_id correctly', async () => {
@@ -455,8 +455,8 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             );
             expect(txQuery).toBeDefined();
             // transactions are reached through their accounts, for this item only
-            expect(txQuery![0]).toContain('JOIN accounts a ON t.account_id = a.account_id');
-            expect(txQuery![0]).toContain('a.item_id = @itemId');
+            expect(txQuery![0]).toContain('WHERE t.account_id = a.account_id');
+            expect(txQuery![0]).toContain('a.item_id = $2');
         });
     });
 
@@ -524,8 +524,8 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             // Verify query uses indexed columns
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('WHERE client_id = @clientId'); // idx_client_id
-            expect(itemsQuery).toContain('is_archived = 0'); // Compound condition
+            expect(itemsQuery).toContain('WHERE client_id = $1'); // idx_client_id
+            expect(itemsQuery).toContain('is_archived = false'); // Compound condition
         });
 
         it('should use indexed WHERE clauses for plaid_item_id lookups', async () => {
@@ -533,7 +533,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             const plaidItemId = 'item-sandbox-abc123';
             
             // Simulated query pattern
-            const query = `SELECT item_id FROM items WHERE plaid_item_id = @plaidItemId`;
+            const query = `SELECT item_id FROM items WHERE plaid_item_id = $1`;
             
             expect(query).toContain('plaid_item_id'); // idx_plaid_item_id exists
             expect(plaidItemId).toBe('item-sandbox-abc123'); // Using the variable

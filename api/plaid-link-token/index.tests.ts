@@ -320,7 +320,7 @@ describe('Create Link Token Endpoint', () => {
             } as any);
 
             // Mock item lookup - item exists but belongs to client 6, not 5
-            // The query includes WHERE client_id = @clientId so it won't find it
+            // The query includes WHERE client_id = $1 so it won't find it
             mockExecuteQuery.mockResolvedValueOnce({
                 recordset: [],
                 recordsets: [],

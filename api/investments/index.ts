@@ -124,22 +124,22 @@ const httpTrigger: AzureFunction = async function (
 
         // Build WHERE clause based on query params
         let whereClause = '';
-        let params: Record<string, any> = {};
+        let params: unknown[] = [];
 
         if (accountId) {
-            whereClause = 'WHERE h.account_id = @accountId AND h.is_archived = 0 AND a.is_active = 1';
-            params = { accountId };
+            whereClause = 'WHERE h.account_id = $1 AND h.is_archived = false AND a.is_active = true';
+            params = [accountId];
         } else if (itemId) {
-            whereClause = 'WHERE a.item_id = @itemId AND h.is_archived = 0 AND a.is_active = 1';
-            params = { itemId };
+            whereClause = 'WHERE a.item_id = $1 AND h.is_archived = false AND a.is_active = true';
+            params = [itemId];
         } else if (clientId) {
             whereClause = `
-                WHERE i.client_id = @clientId 
-                AND h.is_archived = 0 
-                AND a.is_active = 1 
-                AND i.is_archived = 0
+                WHERE i.client_id = $1
+                AND h.is_archived = false
+                AND a.is_active = true
+                AND i.is_archived = false
             `;
-            params = { clientId };
+            params = [clientId];
         }
 
         // Query holdings with security and account info
@@ -187,21 +187,21 @@ const httpTrigger: AzureFunction = async function (
         // Build WHERE clause for transactions
         let txnWhereClause = '';
         if (accountId) {
-            txnWhereClause = 'WHERE t.account_id = @accountId AND t.is_archived = 0 AND a.is_active = 1';
+            txnWhereClause = 'WHERE t.account_id = $1 AND t.is_archived = false AND a.is_active = true';
         } else if (itemId) {
-            txnWhereClause = 'WHERE a.item_id = @itemId AND t.is_archived = 0 AND a.is_active = 1';
+            txnWhereClause = 'WHERE a.item_id = $1 AND t.is_archived = false AND a.is_active = true';
         } else if (clientId) {
             txnWhereClause = `
-                WHERE i.client_id = @clientId 
-                AND t.is_archived = 0 
-                AND a.is_active = 1 
-                AND i.is_archived = 0
+                WHERE i.client_id = $1
+                AND t.is_archived = false
+                AND a.is_active = true
+                AND i.is_archived = false
             `;
         }
 
         // Query investment transactions (limited to 25 most recent)
         const transactionsQuery = `
-            SELECT TOP 25
+            SELECT
                 t.investment_transaction_id,
                 t.account_id,
                 t.security_id,
@@ -229,6 +229,7 @@ const httpTrigger: AzureFunction = async function (
             ${itemId || clientId ? 'JOIN items i ON a.item_id = i.item_id' : ''}
             ${txnWhereClause}
             ORDER BY t.transaction_date DESC, t.investment_transaction_id DESC
+            LIMIT 25
         `;
 
         const transactionsResult = await executeQuery<TransactionRow>(transactionsQuery, params);

@@ -28,7 +28,7 @@ function database(itemRows: any[] = [ITEM_ROW]) {
     mockQuery.mockImplementation(async (sql: string) => {
         if (/^\s*SELECT/i.test(sql)) return { recordset: itemRows, rowsAffected: [itemRows.length] };
         if (/UPDATE accounts/i.test(sql)) return { recordset: [], rowsAffected: [2] };
-        if (/UPDATE t SET/i.test(sql)) return { recordset: [], rowsAffected: [15] };
+        if (/UPDATE transactions t SET/i.test(sql)) return { recordset: [], rowsAffected: [15] };
         return { recordset: [], rowsAffected: [1] };
     });
 }
@@ -46,9 +46,9 @@ describe('archiveItem', () => {
         const r = await archiveItem(context, 7, { removeFromPlaid: true, reason: 'item_archived' });
 
         expect(r).toMatchObject({ found: true, plaidRemoval: 'removed', accounts: 2, transactions: 15 });
-        expect(updates().some((q) => /UPDATE items SET is_archived = 1/.test(q))).toBe(true);
-        expect(updates().some((q) => /UPDATE accounts SET is_active = 0/.test(q))).toBe(true);
-        expect(updates().some((q) => /UPDATE t SET t.is_archived = 1/.test(q))).toBe(true);
+        expect(updates().some((q) => /UPDATE items SET is_archived = true/.test(q))).toBe(true);
+        expect(updates().some((q) => /UPDATE accounts SET is_active = false/.test(q))).toBe(true);
+        expect(updates().some((q) => /UPDATE transactions t SET is_archived = true/.test(q))).toBe(true);
         expect(archiveInvestmentsForItem).toHaveBeenCalledWith(7, 'item_archived');
         expect(archiveLiabilitiesForItem).toHaveBeenCalledWith(7, 'item_archived');
     });
@@ -71,7 +71,7 @@ describe('archiveItem', () => {
         mockItemRemove.mockRejectedValue(new Error('network down'));
         const r = await archiveItem(context, 7, { removeFromPlaid: true, reason: 'item_archived' });
         expect(r.plaidRemoval).toBe('failed');
-        expect(updates().some((q) => /UPDATE items SET is_archived = 1/.test(q))).toBe(true);
+        expect(updates().some((q) => /UPDATE items SET is_archived = true/.test(q))).toBe(true);
         expect(archiveInvestmentsForItem).toHaveBeenCalled();
     });
 

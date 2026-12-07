@@ -58,7 +58,7 @@ describe('GET /api/documents also_in_years', () => {
         mockQuery.mockResolvedValueOnce({ recordset: [row('w2.pdf', 2024, '2022')] });
         const context = await list({ clientUuid: CLIENT, taxYear: '2024' });
         const sql = String(mockQuery.mock.calls[0][0]);
-        expect(sql).toContain('AND d.tax_year = @taxYear');
+        expect(sql).toContain('AND d.tax_year = $2');
         expect(context.res.body.documents[0].also_in_years).toEqual([2022]);
     });
 });

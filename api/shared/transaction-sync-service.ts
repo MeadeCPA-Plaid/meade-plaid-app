@@ -267,8 +267,8 @@ async function getItemWithAccessToken(itemId: number): Promise<ItemRecord | null
             has_sync_updates,
             status
         FROM items
-        WHERE item_id = @itemId AND is_archived = 0`,
-        { itemId }
+        WHERE item_id = $1 AND is_archived = false`,
+        [itemId]
     );
 
     return result.recordset.length > 0 ? result.recordset[0] : null;
@@ -281,8 +281,8 @@ async function getAccountIdMap(itemId: number): Promise<AccountIdMap> {
     const result = await executeQuery<{ account_id: number; plaid_account_id: string }>(
         `SELECT account_id, plaid_account_id
          FROM accounts
-         WHERE item_id = @itemId AND is_active = 1`,
-        { itemId }
+         WHERE item_id = $1 AND is_active = true`,
+        [itemId]
     );
 
     const map: AccountIdMap = new Map();
@@ -298,13 +298,13 @@ async function getAccountIdMap(itemId: number): Promise<AccountIdMap> {
 async function updateItemAfterSync(itemId: number, cursor: string): Promise<void> {
     await executeQuery(
         `UPDATE items 
-         SET transactions_cursor = @cursor,
-             transactions_cursor_last_updated = GETDATE(),
-             transactions_last_successful_update = GETDATE(),
-             has_sync_updates = 0,
-             updated_at = GETDATE()
-         WHERE item_id = @itemId`,
-        { itemId, cursor }
+         SET transactions_cursor = $1,
+             transactions_cursor_last_updated = now(),
+             transactions_last_successful_update = now(),
+             has_sync_updates = false,
+             updated_at = now()
+         WHERE item_id = $2`,
+        [cursor, itemId]
     );
 }
 
@@ -589,7 +589,7 @@ function mapConfidenceLevel(level: string | null | undefined): number | null {
 /**
  * Upsert a transaction (insert or update)
  * 
- * Uses MERGE for atomic upsert based on plaid_transaction_id
+ * Uses ON CONFLICT for atomic upsert based on plaid_transaction_id
  */
 async function upsertTransaction(
     context: Context,
@@ -597,35 +597,7 @@ async function upsertTransaction(
 ): Promise<void> {
     try {
         await executeQuery(
-            `MERGE INTO transactions AS target
-             USING (SELECT @plaid_transaction_id AS plaid_transaction_id) AS source
-             ON target.plaid_transaction_id = source.plaid_transaction_id
-             WHEN MATCHED THEN
-                 UPDATE SET
-                     account_id = @account_id,
-                     transaction_date = @transaction_date,
-                     transaction_datetime = @transaction_datetime,
-                     posted_date = @posted_date,
-                     authorized_date = @authorized_date,
-                     merchant_name = @merchant_name,
-                     original_description = @original_description,
-                     merchant_logo_url = @merchant_logo_url,
-                     merchant_website = @merchant_website,
-                     amount = @amount,
-                     iso_currency_code = @iso_currency_code,
-                     payment_channel = @payment_channel,
-                     transaction_code = @transaction_code,
-                     pending = @pending,
-                     is_transfer = @is_transfer,
-                     transaction_status = @transaction_status,
-                     is_removed = 0,
-                     plaid_primary_category = @plaid_primary_category,
-                     plaid_detailed_category = @plaid_detailed_category,
-                     plaid_confidence_score = @plaid_confidence_score,
-                     updated_since_process = CASE WHEN target.processed_into_ledger = 1 THEN 1 ELSE 0 END,
-                     updated_at = GETDATE()
-             WHEN NOT MATCHED THEN
-                 INSERT (
+            `INSERT INTO transactions AS target (
                      account_id,
                      plaid_transaction_id,
                      transaction_date,
@@ -649,50 +621,73 @@ async function upsertTransaction(
                      plaid_confidence_score
                  )
                  VALUES (
-                     @account_id,
-                     @plaid_transaction_id,
-                     @transaction_date,
-                     @transaction_datetime,
-                     @posted_date,
-                     @authorized_date,
-                     @merchant_name,
-                     @original_description,
-                     @merchant_logo_url,
-                     @merchant_website,
-                     @amount,
-                     @iso_currency_code,
-                     @payment_channel,
-                     @transaction_code,
-                     @pending,
-                     @is_transfer,
-                     @transaction_status,
-                     0,
-                     @plaid_primary_category,
-                     @plaid_detailed_category,
-                     @plaid_confidence_score
-                 );`,
-            {
-                account_id: record.account_id,
-                plaid_transaction_id: record.plaid_transaction_id,
-                transaction_date: record.transaction_date,
-                transaction_datetime: record.transaction_datetime,
-                posted_date: record.posted_date,
-                authorized_date: record.authorized_date,
-                merchant_name: record.merchant_name,
-                original_description: record.original_description,
-                merchant_logo_url: record.merchant_logo_url,
-                merchant_website: record.merchant_website,
-                amount: record.amount,
-                iso_currency_code: record.iso_currency_code,
-                payment_channel: record.payment_channel,
-                transaction_code: record.transaction_code,
-                pending: record.pending,
-                is_transfer: record.is_transfer,
-                transaction_status: record.transaction_status,
-                plaid_primary_category: record.plaid_primary_category,
-                plaid_detailed_category: record.plaid_detailed_category,
-                plaid_confidence_score: record.plaid_confidence_score,
-            }
+                     $1,
+                     $2,
+                     $3,
+                     $4,
+                     $5,
+                     $6,
+                     $7,
+                     $8,
+                     $9,
+                     $10,
+                     $11,
+                     $12,
+                     $13,
+                     $14,
+                     $15,
+                     $16,
+                     $17,
+                     false,
+                     $18,
+                     $19,
+                     $20
+                 )
+             ON CONFLICT (plaid_transaction_id) DO UPDATE SET
+                 account_id = EXCLUDED.account_id,
+                 transaction_date = EXCLUDED.transaction_date,
+                 transaction_datetime = EXCLUDED.transaction_datetime,
+                 posted_date = EXCLUDED.posted_date,
+                 authorized_date = EXCLUDED.authorized_date,
+                 merchant_name = EXCLUDED.merchant_name,
+                 original_description = EXCLUDED.original_description,
+                 merchant_logo_url = EXCLUDED.merchant_logo_url,
+                 merchant_website = EXCLUDED.merchant_website,
+                 amount = EXCLUDED.amount,
+                 iso_currency_code = EXCLUDED.iso_currency_code,
+                 payment_channel = EXCLUDED.payment_channel,
+                 transaction_code = EXCLUDED.transaction_code,
+                 pending = EXCLUDED.pending,
+                 is_transfer = EXCLUDED.is_transfer,
+                 transaction_status = EXCLUDED.transaction_status,
+                 is_removed = false,
+                 plaid_primary_category = EXCLUDED.plaid_primary_category,
+                 plaid_detailed_category = EXCLUDED.plaid_detailed_category,
+                 plaid_confidence_score = EXCLUDED.plaid_confidence_score,
+                 updated_since_process = COALESCE(target.processed_into_ledger, false),
+                 updated_at = now()`,
+            [
+                record.account_id,
+                record.plaid_transaction_id,
+                record.transaction_date,
+                record.transaction_datetime,
+                record.posted_date,
+                record.authorized_date,
+                record.merchant_name,
+                record.original_description,
+                record.merchant_logo_url,
+                record.merchant_website,
+                record.amount,
+                record.iso_currency_code,
+                record.payment_channel,
+                record.transaction_code,
+                record.pending,
+                record.is_transfer,
+                record.transaction_status,
+                record.plaid_primary_category,
+                record.plaid_detailed_category,
+                record.plaid_confidence_score,
+            ]
         );
     } catch (err) {
         context.log.error(
@@ -716,11 +711,11 @@ async function markTransactionRemoved(
     try {
         const result = await executeQuery(
             `UPDATE transactions
-             SET is_removed = 1,
+             SET is_removed = true,
                  transaction_status = 'removed',
-                 updated_at = GETDATE()
-             WHERE plaid_transaction_id = @plaidTransactionId`,
-            { plaidTransactionId }
+                 updated_at = now()
+             WHERE plaid_transaction_id = $1`,
+            [plaidTransactionId]
         );
 
         if (result.rowsAffected[0] === 0) {
@@ -765,61 +760,61 @@ async function replacePendingWithPosted(
             `UPDATE transactions
              SET 
                  -- Update to new posted transaction ID
-                 plaid_transaction_id = @newPlaidTransactionId,
+                 plaid_transaction_id = $1,
                  
                  -- Update dates
-                 transaction_date = @transactionDate,
-                 transaction_datetime = @transactionDatetime,
-                 posted_date = @postedDate,
-                 authorized_date = @authorizedDate,
+                 transaction_date = $2,
+                 transaction_datetime = $3,
+                 posted_date = $4,
+                 authorized_date = $5,
                  
                  -- Update merchant info (may change from pending to posted)
-                 merchant_name = @merchantName,
-                 original_description = @originalDescription,
-                 merchant_logo_url = @merchantLogoUrl,
-                 merchant_website = @merchantWebsite,
+                 merchant_name = $6,
+                 original_description = $7,
+                 merchant_logo_url = $8,
+                 merchant_website = $9,
                  
                  -- Update amount (tip may be added, etc.)
-                 amount = @amount,
-                 iso_currency_code = @isoCurrencyCode,
+                 amount = $10,
+                 iso_currency_code = $11,
                  
                  -- Update status
-                 payment_channel = @paymentChannel,
-                 transaction_code = @transactionCode,
-                 pending = 0,
-                 is_transfer = @isTransfer,
+                 payment_channel = $12,
+                 transaction_code = $13,
+                 pending = false,
+                 is_transfer = $14,
                  transaction_status = 'modified',
                  
                  -- Update categories (posted version may have better data)
-                 plaid_primary_category = @plaidPrimaryCategory,
-                 plaid_detailed_category = @plaidDetailedCategory,
-                 plaid_confidence_score = @plaidConfidenceScore,
+                 plaid_primary_category = $15,
+                 plaid_detailed_category = $16,
+                 plaid_confidence_score = $17,
                  
                  -- Mark as updated if already processed
-                 updated_since_process = CASE WHEN processed_into_ledger = 1 THEN 1 ELSE updated_since_process END,
+                 updated_since_process = CASE WHEN processed_into_ledger = true THEN true ELSE updated_since_process END,
                  
-                 updated_at = GETDATE()
-             WHERE plaid_transaction_id = @pendingPlaidId`,
-            {
-                pendingPlaidId,
-                newPlaidTransactionId: postedTx.transaction_id,
-                transactionDate: new Date(postedTx.date),
-                transactionDatetime: postedTx.datetime ? new Date(postedTx.datetime) : null,
-                postedDate: new Date(postedTx.date), // Posted date is the transaction date for posted txns
-                authorizedDate: postedTx.authorized_date ? new Date(postedTx.authorized_date) : null,
-                merchantName: postedTx.merchant_name || null,
-                originalDescription: postedTx.name || postedTx.original_description || '',
-                merchantLogoUrl: postedTx.logo_url || null,
-                merchantWebsite: postedTx.website || null,
-                amount: postedTx.amount,
-                isoCurrencyCode: postedTx.iso_currency_code || null,
-                paymentChannel: postedTx.payment_channel || null,
-                transactionCode: postedTx.transaction_code || null,
+                 updated_at = now()
+             WHERE plaid_transaction_id = $18`,
+            [
+                postedTx.transaction_id,
+                new Date(postedTx.date),
+                postedTx.datetime ? new Date(postedTx.datetime) : null,
+                new Date(postedTx.date),
+                postedTx.authorized_date ? new Date(postedTx.authorized_date) : null,
+                postedTx.merchant_name || null,
+                postedTx.name || postedTx.original_description || '',
+                postedTx.logo_url || null,
+                postedTx.website || null,
+                postedTx.amount,
+                postedTx.iso_currency_code || null,
+                postedTx.payment_channel || null,
+                postedTx.transaction_code || null,
                 isTransfer,
-                plaidPrimaryCategory: pfc?.primary || null,
-                plaidDetailedCategory: pfc?.detailed || null,
-                plaidConfidenceScore: confidenceScore,
-            }
+                pfc?.primary || null,
+                pfc?.detailed || null,
+                confidenceScore,
+                pendingPlaidId,
+            ]
         );
 
         context.log(`Successfully replaced pending ${pendingPlaidId} with posted ${postedTx.transaction_id}`);
@@ -851,10 +846,10 @@ export async function getItemsWithPendingSyncUpdates(): Promise<
     }>(
         `SELECT item_id, client_id, plaid_item_id, institution_name
          FROM items
-         WHERE has_sync_updates = 1 
+         WHERE has_sync_updates = true
            AND status = 'active'
-           AND is_archived = 0
-         ORDER BY updated_at ASC`
+           AND is_archived = false
+         ORDER BY updated_at ASC NULLS FIRST`
     );
 
     return result.recordset;
@@ -901,13 +896,13 @@ export async function refreshTransactions(
             await executeQuery(
                 `UPDATE items 
                  SET status = 'login_required',
-                     last_error_code = @errorCode,
-                     last_error_message = @errorMessage,
-                     last_error_timestamp = GETDATE(),
+                     last_error_code = $1,
+                     last_error_message = $2,
+                     last_error_timestamp = now(),
                      error_attempt_count = error_attempt_count + 1,
-                     updated_at = GETDATE()
-                 WHERE item_id = @itemId`,
-                { itemId, errorCode: plaidError.error_code, errorMessage: plaidError.error_message }
+                     updated_at = now()
+                 WHERE item_id = $3`,
+                [plaidError.error_code, plaidError.error_message, itemId]
             );
         }
 

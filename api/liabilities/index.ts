@@ -153,17 +153,17 @@ const httpTrigger: AzureFunction = async function (
 
         // Build WHERE clause based on params
         let whereClause = '';
-        const params: Record<string, any> = {};
+        const params: unknown[] = [];
 
         if (accountId) {
-            whereClause = 'a.account_id = @accountId';
-            params.accountId = accountId;
+            whereClause = 'a.account_id = $1';
+            params.push(accountId);
         } else if (itemId) {
-            whereClause = 'a.item_id = @itemId';
-            params.itemId = itemId;
+            whereClause = 'a.item_id = $1';
+            params.push(itemId);
         } else if (clientId) {
-            whereClause = 'i.client_id = @clientId';
-            params.clientId = clientId;
+            whereClause = 'i.client_id = $1';
+            params.push(clientId);
         }
 
         // Fetch Credit Card liabilities
@@ -190,7 +190,7 @@ const httpTrigger: AzureFunction = async function (
 // Query Functions
 // ============================================================================
 
-async function getCreditLiabilities(whereClause: string, params: Record<string, any>): Promise<CreditLiability[]> {
+async function getCreditLiabilities(whereClause: string, params: unknown[]): Promise<CreditLiability[]> {
     const result = await executeQuery<CreditLiability>(
         `SELECT 
             lc.credit_liability_id, lc.account_id,
@@ -201,7 +201,7 @@ async function getCreditLiabilities(whereClause: string, params: Record<string, 
         FROM liabilities_credit lc
         JOIN accounts a ON lc.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lc.is_archived = 0 AND a.is_active = 1 AND ${whereClause}
+        WHERE lc.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY lc.credit_liability_id`,
         params
     );
@@ -210,8 +210,8 @@ async function getCreditLiabilities(whereClause: string, params: Record<string, 
     for (const credit of result.recordset) {
         const aprs = await executeQuery<Apr>(
             `SELECT apr_id, apr_percentage, apr_type, balance_subject_to_apr, interest_charge_amount
-             FROM liabilities_credit_aprs WHERE credit_liability_id = @creditLiabilityId`,
-            { creditLiabilityId: credit.credit_liability_id }
+             FROM liabilities_credit_aprs WHERE credit_liability_id = $1`,
+            [credit.credit_liability_id]
         );
         credit.aprs = aprs.recordset;
     }
@@ -219,7 +219,7 @@ async function getCreditLiabilities(whereClause: string, params: Record<string, 
     return result.recordset;
 }
 
-async function getStudentLiabilities(whereClause: string, params: Record<string, any>): Promise<StudentLiability[]> {
+async function getStudentLiabilities(whereClause: string, params: unknown[]): Promise<StudentLiability[]> {
     const result = await executeQuery<StudentLiability>(
         `SELECT 
             ls.student_liability_id, ls.account_id,
@@ -236,7 +236,7 @@ async function getStudentLiabilities(whereClause: string, params: Record<string,
         FROM liabilities_student ls
         JOIN accounts a ON ls.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE ls.is_archived = 0 AND a.is_active = 1 AND ${whereClause}
+        WHERE ls.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY ls.student_liability_id`,
         params
     );
@@ -244,7 +244,7 @@ async function getStudentLiabilities(whereClause: string, params: Record<string,
     return result.recordset;
 }
 
-async function getMortgageLiabilities(whereClause: string, params: Record<string, any>): Promise<MortgageLiability[]> {
+async function getMortgageLiabilities(whereClause: string, params: unknown[]): Promise<MortgageLiability[]> {
     const result = await executeQuery<MortgageLiability>(
         `SELECT 
             lm.mortgage_liability_id, lm.account_id,
@@ -262,7 +262,7 @@ async function getMortgageLiabilities(whereClause: string, params: Record<string
         FROM liabilities_mortgage lm
         JOIN accounts a ON lm.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lm.is_archived = 0 AND a.is_active = 1 AND ${whereClause}
+        WHERE lm.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY lm.mortgage_liability_id`,
         params
     );

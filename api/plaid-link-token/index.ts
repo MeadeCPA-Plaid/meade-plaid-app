@@ -93,8 +93,8 @@ const httpTrigger: AzureFunction = async function (
         const clientResult = await executeQuery<ClientRecord>(
             `SELECT client_id, first_name, last_name, email, phone_number, plaid_user_id
              FROM clients
-             WHERE client_id = @clientId`,
-            { clientId }
+             WHERE client_id = $1`,
+            [clientId]
         );
 
         if (clientResult.recordset.length === 0) {
@@ -122,8 +122,8 @@ const httpTrigger: AzureFunction = async function (
             const itemResult = await executeQuery<ItemRecord>(
                 `SELECT item_id, client_id, access_token, access_token_key_id, institution_name
                  FROM items
-                 WHERE item_id = @itemId AND client_id = @clientId`,
-                { itemId, clientId }
+                 WHERE item_id = $1 AND client_id = $2`,
+                [itemId, clientId]
             );
 
             if (itemResult.recordset.length === 0) {
@@ -173,13 +173,13 @@ const httpTrigger: AzureFunction = async function (
             // Save link token to database
             await executeQuery(
                 `INSERT INTO link_tokens (link_token, client_id, hosted_link_url, expires_at, status)
-                 VALUES (@linkToken, @clientId, @hostedUrl, @expiresAt, 'pending')`,
-                {
-                    linkToken: linkResponse.link_token,
-                    clientId: client.client_id,
-                    hostedUrl: linkResponse.hosted_link_url,
-                    expiresAt: linkResponse.expiration,
-                }
+                 VALUES ($1, $2, $3, $4, 'pending')`,
+                [
+                    linkResponse.link_token,
+                    client.client_id,
+                    linkResponse.hosted_link_url,
+                    linkResponse.expiration,
+                ]
             );
 
             context.log(`Link token saved to database`);
@@ -221,8 +221,8 @@ const httpTrigger: AzureFunction = async function (
                 
                 // Save the plaid_user_id to the clients table
                 await executeQuery(
-                    `UPDATE clients SET plaid_user_id = @plaidUserId WHERE client_id = @clientId`,
-                    { plaidUserId, clientId }
+                    `UPDATE clients SET plaid_user_id = $1 WHERE client_id = $2`,
+                    [plaidUserId, clientId]
                 );
                 
                 context.log(`Saved plaid_user_id to clients table`);
@@ -274,13 +274,8 @@ const httpTrigger: AzureFunction = async function (
         // Save link token to database
         await executeQuery(
             `INSERT INTO link_tokens (link_token, client_id, hosted_link_url, expires_at, status)
-             VALUES (@linkToken, @clientId, @hostedUrl, @expiresAt, 'pending')`,
-            {
-                linkToken: linkResponse.link_token,
-                clientId: client.client_id,
-                hostedUrl: linkResponse.hosted_link_url,
-                expiresAt: linkResponse.expiration,
-            }
+             VALUES ($1, $2, $3, $4, 'pending')`,
+            [linkResponse.link_token, client.client_id, linkResponse.hosted_link_url, linkResponse.expiration]
         );
 
         context.log(`Link token saved to database`);

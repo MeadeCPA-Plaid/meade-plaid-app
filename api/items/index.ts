@@ -178,8 +178,8 @@ async function getItem(context: Context, itemId: number): Promise<void> {
             created_at,
             updated_at
         FROM items
-        WHERE item_id = @itemId AND is_archived = 0`,
-        { itemId }
+        WHERE item_id = $1 AND is_archived = false`,
+        [itemId]
     );
 
     if (itemResult.recordset.length === 0) {
@@ -209,9 +209,9 @@ async function getItem(context: Context, itemId: number): Promise<void> {
             is_active,
             last_updated_datetime
         FROM accounts
-        WHERE item_id = @itemId AND is_active = 1
-        ORDER BY account_type, account_name`,
-        { itemId }
+        WHERE item_id = $1 AND is_active = true
+        ORDER BY account_type, account_name NULLS FIRST`,
+        [itemId]
     );
 
     const response: ItemWithAccounts = {

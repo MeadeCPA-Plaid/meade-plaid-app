@@ -69,8 +69,8 @@ const httpTrigger: AzureFunction = async function (
         // Get item and validate
         const itemResult = await executeQuery<ItemRow>(
             `SELECT item_id, access_token, access_token_key_id, status, is_archived
-             FROM items WHERE item_id = @itemId`,
-            { itemId }
+             FROM items WHERE item_id = $1`,
+            [itemId]
         );
 
         if (itemResult.recordset.length === 0) {

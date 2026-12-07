@@ -101,10 +101,10 @@ async function testCreateItem(
         // 3. Check for duplicate item (same client + same institution)
         const duplicateCheck = await executeQuery<{ item_id: number; status: string }>(
             `SELECT item_id, status FROM items 
-             WHERE client_id = @clientId 
-               AND institution_id = @institutionId 
+             WHERE client_id = $1
+               AND institution_id = $2
                AND status != 'archived'`,
-            { clientId, institutionId }
+            [clientId, institutionId]
         );
         
         if (duplicateCheck.recordset.length > 0) {
@@ -116,20 +116,15 @@ async function testCreateItem(
             
             await executeQuery(
                 `UPDATE items 
-                 SET plaid_item_id = @plaidItemId,
-                     access_token = @accessToken,
-                     access_token_key_id = @keyId,
+                 SET plaid_item_id = $1,
+                     access_token = $2,
+                     access_token_key_id = $3,
                      status = 'active',
                      last_error_code = NULL,
                      last_error_message = NULL,
-                     updated_at = GETDATE()
-                 WHERE item_id = @itemId`,
-                {
-                    plaidItemId,
-                    accessToken: encryptedBuffer,
-                    keyId,
-                    itemId: existingItem.item_id,
-                }
+                     updated_at = now()
+                 WHERE item_id = $4`,
+                [plaidItemId, encryptedBuffer, keyId, existingItem.item_id]
             );
             
             return {
@@ -157,19 +152,12 @@ async function testCreateItem(
                 client_id, plaid_item_id, access_token, access_token_key_id,
                 institution_id, institution_name, status
             )
-            OUTPUT INSERTED.item_id
             VALUES (
-                @clientId, @plaidItemId, @accessToken, @keyId,
-                @institutionId, @institutionName, 'active'
-            )`,
-            {
-                clientId,
-                plaidItemId,
-                accessToken: encryptedBuffer,
-                keyId,
-                institutionId,
-                institutionName,
-            }
+                $1, $2, $3, $4,
+                $5, $6, 'active'
+            )
+            RETURNING item_id`,
+            [clientId, plaidItemId, encryptedBuffer, keyId, institutionId, institutionName]
         );
         
         const itemId = insertResult.recordset[0].item_id;
@@ -188,22 +176,22 @@ async function testCreateItem(
                     is_active, last_updated_datetime
                 )
                 VALUES (
-                    @itemId, @plaidAccountId, @accountName, @officialName,
-                    @accountType, @accountSubtype,
-                    @currentBalance, @availableBalance, @creditLimit,
-                    1, GETDATE()
+                    $1, $2, $3, $4,
+                    $5, $6,
+                    $7, $8, $9,
+                    true, now()
                 )`,
-                {
+                [
                     itemId,
-                    plaidAccountId: account.account_id,
-                    accountName: account.name,
-                    officialName: account.official_name,
-                    accountType: account.type,
-                    accountSubtype: account.subtype,
-                    currentBalance: account.balances.current,
-                    availableBalance: account.balances.available,
-                    creditLimit: account.balances.limit,
-                }
+                    account.account_id,
+                    account.name,
+                    account.official_name,
+                    account.type,
+                    account.subtype,
+                    account.balances.current,
+                    account.balances.available,
+                    account.balances.limit,
+                ]
             );
             accountCount++;
         }
@@ -252,8 +240,8 @@ async function testResetLogin(
             plaid_item_id: string;
         }>(
             `SELECT access_token, access_token_key_id, plaid_item_id
-             FROM items WHERE item_id = @itemId`,
-            { itemId }
+             FROM items WHERE item_id = $1`,
+            [itemId]
         );
         
         if (itemResult.recordset.length === 0) {
@@ -273,10 +261,10 @@ async function testResetLogin(
              SET status = 'login_required',
                  last_error_code = 'ITEM_LOGIN_REQUIRED',
                  last_error_message = 'Login reset via sandbox API',
-                 last_error_timestamp = GETDATE(),
-                 updated_at = GETDATE()
-             WHERE item_id = @itemId`,
-            { itemId }
+                 last_error_timestamp = now(),
+                 updated_at = now()
+             WHERE item_id = $1`,
+            [itemId]
         );
         
         return {
@@ -322,8 +310,8 @@ async function testFireWebhook(
             plaid_item_id: string;
         }>(
             `SELECT access_token, access_token_key_id, plaid_item_id
-             FROM items WHERE item_id = @itemId`,
-            { itemId }
+             FROM items WHERE item_id = $1`,
+            [itemId]
         );
         
         if (itemResult.recordset.length === 0) {
@@ -394,8 +382,8 @@ async function testUpdateModeFlow(
             institution_name: string;
         }>(
             `SELECT access_token, access_token_key_id, plaid_item_id, status, institution_name
-             FROM items WHERE item_id = @itemId AND client_id = @clientId`,
-            { itemId, clientId }
+             FROM items WHERE item_id = $1 AND client_id = $2`,
+            [itemId, clientId]
         );
         
         if (itemResult.recordset.length === 0) {
@@ -413,16 +401,16 @@ async function testUpdateModeFlow(
             `UPDATE items 
              SET status = 'login_required',
                  last_error_code = 'ITEM_LOGIN_REQUIRED',
-                 updated_at = GETDATE()
-             WHERE item_id = @itemId`,
-            { itemId }
+                 updated_at = now()
+             WHERE item_id = $1`,
+            [itemId]
         );
         steps.push({ step: 'reset-login', new_status: 'login_required' });
         
         // Step 3: Get client info for link token
         const clientResult = await executeQuery<{ email: string; phone_number: string | null }>(
-            `SELECT email, phone_number FROM clients WHERE client_id = @clientId`,
-            { clientId }
+            `SELECT email, phone_number FROM clients WHERE client_id = $1`,
+            [clientId]
         );
         const clientInfo = clientResult.recordset[0];
         
@@ -445,13 +433,8 @@ async function testUpdateModeFlow(
         // Step 5: Save link token
         await executeQuery(
             `INSERT INTO link_tokens (link_token, client_id, hosted_link_url, expires_at, status)
-             VALUES (@linkToken, @clientId, @hostedUrl, @expiresAt, 'pending')`,
-            {
-                linkToken: linkResponse.link_token,
-                clientId,
-                hostedUrl: linkResponse.hosted_link_url,
-                expiresAt: linkResponse.expiration,
-            }
+             VALUES ($1, $2, $3, $4, 'pending')`,
+            [linkResponse.link_token, clientId, linkResponse.hosted_link_url, linkResponse.expiration]
         );
         steps.push({ step: 'save-link-token', status: 'pending' });
         
@@ -511,8 +494,8 @@ async function testSyncUpdatesAvailable(
         
         // 3. Check item has sync flag set
         const itemResult = await executeQuery<{ has_sync_updates: boolean; status: string }>(
-            `SELECT has_sync_updates, status FROM items WHERE item_id = @itemId`,
-            { itemId }
+            `SELECT has_sync_updates, status FROM items WHERE item_id = $1`,
+            [itemId]
         );
         
         const item = itemResult.recordset[0];
@@ -569,8 +552,8 @@ async function testNewAccountsAvailable(
         
         // 3. Check item status changed to needs_update
         const itemResult = await executeQuery<{ status: string }>(
-            `SELECT status FROM items WHERE item_id = @itemId`,
-            { itemId }
+            `SELECT status FROM items WHERE item_id = $1`,
+            [itemId]
         );
         
         const item = itemResult.recordset[0];
@@ -643,8 +626,8 @@ async function testFullFlow(
         
         // Check final status
         const finalItem = await executeQuery<{ status: string }>(
-            `SELECT status FROM items WHERE item_id = @itemId`,
-            { itemId }
+            `SELECT status FROM items WHERE item_id = $1`,
+            [itemId]
         );
         
         const passed = results.filter(r => r.success).length;

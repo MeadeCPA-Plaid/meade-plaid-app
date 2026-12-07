@@ -149,16 +149,16 @@ const httpTrigger: AzureFunction = async function (
         }
 
         const clientCheck = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE client_uuid = @clientUuid AND is_archived = 0`,
-            { clientUuid: body.clientUuid }
+            `SELECT client_id FROM clients WHERE client_uuid = $1 AND is_archived = false`,
+            [body.clientUuid]
         );
         if (clientCheck.recordset.length === 0) {
             return bad(404, 'Client not found');
         }
 
         const alreadySaved = await executeQuery<{ doc_id: string }>(
-            `SELECT doc_id FROM documents WHERE doc_id = @docId`,
-            { docId: body.docId }
+            `SELECT doc_id FROM documents WHERE doc_id = $1`,
+            [body.docId]
         );
         if (alreadySaved.recordset.length > 0) {
             return bad(409, 'This upload was already confirmed');
@@ -198,8 +198,8 @@ const httpTrigger: AzureFunction = async function (
         // Duplicate check: same client, same tax year, same file content
         const existing = await executeQuery<DocumentRecord>(
             `SELECT doc_id, filename, uploaded_at FROM documents
-             WHERE client_uuid = @clientUuid AND tax_year = @taxYear AND sha256_hash = @sha256Hash`,
-            { clientUuid: body.clientUuid, taxYear, sha256Hash: body.sha256Hash }
+             WHERE client_uuid = $1 AND tax_year = $2 AND sha256_hash = $3`,
+            [body.clientUuid, taxYear, body.sha256Hash]
         );
 
         if (existing.recordset.length > 0) {
@@ -218,10 +218,10 @@ const httpTrigger: AzureFunction = async function (
 
         // Same file already filed under a different tax year: still saved, but staff are told
         const otherYear = await executeQuery<DocumentRecord>(
-            `SELECT TOP 1 tax_year, filename, uploaded_at FROM documents
-             WHERE client_uuid = @clientUuid AND tax_year <> @taxYear AND sha256_hash = @sha256Hash
-             ORDER BY uploaded_at DESC`,
-            { clientUuid: body.clientUuid, taxYear, sha256Hash: body.sha256Hash }
+            `SELECT tax_year, filename, uploaded_at FROM documents
+             WHERE client_uuid = $1 AND tax_year <> $2 AND sha256_hash = $3
+             ORDER BY uploaded_at DESC NULLS LAST LIMIT 1`,
+            [body.clientUuid, taxYear, body.sha256Hash]
         );
         const sameFileInOtherYear = otherYear.recordset[0]
             ? {
@@ -239,19 +239,19 @@ const httpTrigger: AzureFunction = async function (
                 file_size, sha256_hash, uploaded_by
             )
             VALUES (
-                @docId, @clientUuid, @taxYear, @blobPath, @filename,
-                @fileSize, @sha256Hash, @uploadedBy
+                $1, $2, $3, $4, $5,
+                $6, $7, $8
             )`,
-            {
-                docId: body.docId,
-                clientUuid: body.clientUuid,
+            [
+                body.docId,
+                body.clientUuid,
                 taxYear,
-                blobPath: body.blobPath,
-                filename: cleanFilename(body.filename),
-                fileSize: blob.sizeBytes || 0,
-                sha256Hash: body.sha256Hash,
-                uploadedBy: staffIdentity,
-            }
+                body.blobPath,
+                cleanFilename(body.filename),
+                blob.sizeBytes || 0,
+                body.sha256Hash,
+                staffIdentity,
+            ]
         );
 
         ctx.log(`Document ${body.docId} saved for client ${body.clientUuid}`);
@@ -286,21 +286,22 @@ const httpTrigger: AzureFunction = async function (
         let query = `
             SELECT d.doc_id, d.client_uuid, d.tax_year, d.blob_path, d.filename,
                    d.file_size, d.sha256_hash, d.uploaded_by, d.uploaded_at,
-                   (SELECT STRING_AGG(CAST(y.tax_year AS varchar(4)), ',') WITHIN GROUP (ORDER BY y.tax_year)
+                   (SELECT string_agg(y.tax_year::text, ',' ORDER BY y.tax_year)
                       FROM (SELECT DISTINCT o.tax_year FROM documents o
                              WHERE o.client_uuid = d.client_uuid
                                AND o.sha256_hash = d.sha256_hash
                                AND o.tax_year <> d.tax_year) y) AS also_in_years
             FROM documents d
-            WHERE d.client_uuid = @clientUuid
-              AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = d.client_uuid AND c.is_archived = 0)`;
+            WHERE d.client_uuid = $1
+              AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = d.client_uuid AND c.is_archived = false)`;
 
-        const params: Record<string, any> = { clientUuid };
+        const params: unknown[] = [clientUuid];
 
         if (taxYear) {
-            query += ` AND d.tax_year = @taxYear`;
-            params.taxYear = parseInt(taxYear, 10);
-            if (!Number.isInteger(params.taxYear)) {
+            query += ` AND d.tax_year = $2`;
+            const year = parseInt(taxYear, 10);
+            params.push(year);
+            if (!Number.isInteger(year)) {
                 ctx.res = {
                     status: 400,
                     body: { error: 'taxYear must be a whole number' },
@@ -310,7 +311,7 @@ const httpTrigger: AzureFunction = async function (
             }
         }
 
-        query += ` ORDER BY d.uploaded_at DESC`;
+        query += ` ORDER BY d.uploaded_at DESC NULLS LAST`;
 
         const result = await executeQuery<DocumentRecord & { also_in_years?: string | null }>(query, params);
 
@@ -344,8 +345,8 @@ const httpTrigger: AzureFunction = async function (
             `SELECT doc_id, client_uuid, tax_year, blob_path, filename,
                     file_size, sha256_hash, uploaded_by, uploaded_at
              FROM documents
-             WHERE doc_id = @docId`,
-            { docId: id }
+             WHERE doc_id = $1`,
+            [id]
         );
 
         if (result.recordset.length === 0) {
