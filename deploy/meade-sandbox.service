@@ -1,0 +1,22 @@
+[Unit]
+Description=Meade CPA sandbox web application
+After=network.target
+Conflicts=meade-sandbox-placeholder.service
+After=meade-sandbox-placeholder.service
+
+[Service]
+User=meade-sandbox
+Group=meade-sandbox
+Environment=PORT=8181
+Environment=ALLOWED_ORIGIN=https://test.meadecpa.tax
+Environment=NODE_OPTIONS=--experimental-global-webcrypto
+EnvironmentFile=-/etc/meade-sandbox/app.env
+ExecStart=/usr/bin/node /opt/meade-sandbox/app/api/server.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
