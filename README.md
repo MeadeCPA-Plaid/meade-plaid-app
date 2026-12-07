@@ -34,8 +34,8 @@ flowchart LR
 - Backend: Node.js 18.19.1, Express, TypeScript, existing HTTP handlers
 - Database: PostgreSQL on the sandbox VM
 - Document files: Azure Blob Storage
-- Authentication: Azure Static Web Apps built-in auth (Entra ID as identity provider)
-- Infrastructure: Azure Static Web Apps, GitHub Actions CI/CD
+- Authentication: Cloudflare Access with Microsoft Entra on the sandbox VM
+- Sandbox infrastructure: Ubuntu VM behind Cloudflare Tunnel
 
 ## Core features
 
@@ -90,12 +90,10 @@ For a document, the browser requests `/api/upload-url`, uploads directly to Blob
 
 ## Security
 
-This app uses two independent layers of protection, not just one:
+Cloudflare Access enforces the staff policy before a request reaches the sandbox VM. The API independently verifies the Access token signature, issuer, application audience and expiration. It uses the email in that token to identify the staff member.
 
-1. **Edge gate** — Azure Static Web Apps applies an Entra ID login requirement to the frontend and to all protected `/api/*` routes, before a request ever reaches application code.
-2. **In-code check** — every protected Function independently verifies the `x-ms-client-principal` header itself, rather than trusting the edge gate alone.
+The public frontend pages are `/bank/link-complete` and `/access-denied`. Two API routes are public:
 
-**Two routes are deliberately public, by design:**
 - `/api/ping` — a basic health check
 - `/api/plaid/webhook` — must stay open since Plaid, not a logged-in staff member, calls it. Instead of the staff principal check, this endpoint verifies Plaid's own signed JWT, confirms a SHA-256 hash of the request body matches what Plaid signed, and rejects anything older than a few minutes to prevent replay.
 
@@ -105,7 +103,7 @@ Plaid access tokens are stored encrypted, with the encryption keys held in the `
 
 **Local development** runs the React app with `npm start` in `frontend` and the Functions host with `npm start` in `api` (`func start` after the API's `prestart` TypeScript build). The dev container installs both dependency sets and Azure Functions Core Tools. 
 
-**Deployed development/production path** is the Azure Static Web App workflow. A push to `main` builds `frontend` with `npm ci && npm run build`, then deploys the prebuilt `frontend/build` and builds the Functions API with `npm ci && npm run build`. The deployed Static Web Apps route rules require authentication for the app and `/api/*`, except for `/api/ping`, `/api/plaid/webhook`, and `/bank/link-complete`.
+**Sandbox deployment** runs the Node service behind Cloudflare Tunnel. The settings, deployment steps and rollback procedure are in the [sandbox guide](docs/SANDBOX-NODE.md).
 
 ## Getting started
 
