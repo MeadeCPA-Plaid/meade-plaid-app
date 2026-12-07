@@ -5,6 +5,10 @@
  */
 
 import crypto from 'crypto';
+import * as envelope from './key-envelope';
+
+const master = crypto.randomBytes(32);
+jest.spyOn(envelope, 'loadMasterKey').mockReturnValue(master);
 
 // Mock the database module before importing encryption
 jest.mock('./database', () => ({
@@ -35,7 +39,7 @@ describe('Encryption Module', () => {
                     recordset: [{
                         key_id: testKeyId,
                         key_name: testKeyName,
-                        key_value: testKey,
+                        key_value: envelope.wrapKey(testKey, master, testKeyName),
                         is_active: true,
                     }],
                     recordsets: [],
@@ -48,7 +52,7 @@ describe('Encryption Module', () => {
                     recordset: [{
                         key_id: testKeyId,
                         key_name: testKeyName,
-                        key_value: testKey,
+                        key_value: envelope.wrapKey(testKey, master, testKeyName),
                         is_active: true,
                     }],
                     recordsets: [],
@@ -188,13 +192,15 @@ describe('Encryption Module', () => {
 
 describe('Encryption Format', () => {
     it('should match expected buffer structure', async () => {
+        const testKeyName = 'plaid_access_token_v1';
         // This test documents the encryption format
         const testKey = crypto.randomBytes(32);
         
         mockExecuteQuery.mockResolvedValue({
             recordset: [{
                 key_id: 1,
-                key_value: testKey,
+                key_name: testKeyName,
+                key_value: envelope.wrapKey(testKey, master, testKeyName),
                 is_active: true,
             }],
             recordsets: [],

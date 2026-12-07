@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import { unauthorizedBody, verifyAccessAssertion } from './shared/auth';
 import { allowOriginHeader } from './shared/http';
+import { loadMasterKey } from './shared/key-envelope';
 import { newCorrelationId } from './shared/safe-log';
 
 interface Manifest {
@@ -111,6 +112,7 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) {
+    loadMasterKey();
     const port = Number(process.env.PORT ?? '8181');
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
     createApp().listen(port, '127.0.0.1');
