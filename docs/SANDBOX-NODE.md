@@ -21,7 +21,7 @@ The script runs both builds, installs the API's production dependencies in a tem
 
 The unit sets `PORT=8181`, `ALLOWED_ORIGIN=https://test.meadecpa.tax` for browser responses, and `NODE_OPTIONS=--experimental-global-webcrypto` for Node 18. Systemd reads optional overrides from `/etc/meade-sandbox/app.env`. Leave these three values as supplied for this VM. The server refuses to start if `ALLOW_DEV_AUTH_BYPASS=true`.
 
-Ping and frontend delivery require no secrets. The handlers still expect the Azure SQL, Azure Blob and Plaid settings described in `AGENTS.md`. Staff sign-in inside the app is scheduled for step 7. The Node host discards incoming Azure principal headers because the VM has no trusted Azure identity proxy. Protected endpoints should return 401. Staff provisioning stays with the existing Entra and Cloudflare Access policy. This release creates no staff records.
+Ping and frontend delivery require no secrets. The handlers use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and the existing Azure Blob and Plaid settings. Staff sign-in inside the app is scheduled for step 7. The Node host discards incoming Azure principal headers because the VM has no trusted Azure identity proxy. Protected endpoints should return 401. Staff provisioning stays with the existing Entra and Cloudflare Access policy. This release creates no staff records.
 
 ## What to click
 

@@ -109,24 +109,24 @@ async function listLinkTokens(context: Context, req: HttpRequest): Promise<void>
 
     context.log(`Listing link tokens: clientId=${clientId}, status=${status}, needsAction=${needsAction}, days=${days}`);
 
-    let whereClause = 'WHERE lt.created_at > DATEADD(DAY, -@days, GETDATE())';
-    const params: Record<string, any> = { days };
+    let whereClause = "WHERE lt.created_at > now() - $1::integer * interval '1 day'";
+    const params = [days];
 
     if (clientId) {
-        whereClause += ' AND lt.client_id = @clientId';
-        params.clientId = parseInt(clientId, 10);
+        whereClause += ' AND lt.client_id = $2';
+        params.push(parseInt(clientId, 10));
     }
 
     if (status) {
         switch (status) {
             case 'pending':
-                whereClause += " AND lt.status = 'pending' AND lt.expires_at > GETDATE()";
+                whereClause += " AND lt.status = 'pending' AND lt.expires_at > now()";
                 break;
             case 'failed':
                 whereClause += " AND lt.last_session_status IS NOT NULL AND lt.last_session_status != 'SUCCESS' AND lt.status != 'used'";
                 break;
             case 'expired':
-                whereClause += " AND lt.expires_at < GETDATE() AND lt.status != 'used'";
+                whereClause += " AND lt.expires_at < now() AND lt.status != 'used'";
                 break;
             case 'used':
                 whereClause += " AND lt.status = 'used'";
@@ -137,7 +137,7 @@ async function listLinkTokens(context: Context, req: HttpRequest): Promise<void>
     if (needsAction) {
         // Filter to only show links that need CPA action
         whereClause += ` AND (
-            (lt.expires_at < GETDATE() AND lt.status != 'used')  -- Expired
+            (lt.expires_at < now() AND lt.status != 'used')  -- Expired
             OR (lt.last_session_status IN ('EXITED', 'REQUIRES_CREDENTIALS', 'REQUIRES_QUESTIONS', 'REQUIRES_SELECTIONS'))  -- User didn't complete
             OR (lt.last_session_status IS NOT NULL AND lt.last_session_status != 'SUCCESS' AND lt.status != 'used')  -- Other failures
         )`;
@@ -147,20 +147,20 @@ async function listLinkTokens(context: Context, req: HttpRequest): Promise<void>
         SELECT 
             lt.link_token,
             lt.client_id,
-            c.first_name + ' ' + c.last_name AS client_name,
+            c.first_name || ' ' || c.last_name AS client_name,
             c.email AS client_email,
             lt.hosted_link_url,
             lt.status,
             lt.last_session_status,
             lt.last_session_error_code,
             lt.last_session_error_message,
-            ISNULL(lt.attempt_count, 0) AS attempt_count,
+            COALESCE(lt.attempt_count, 0) AS attempt_count,
             lt.created_at,
             lt.expires_at,
             lt.used_at,
             CASE 
                 WHEN lt.status = 'used' THEN 'completed'
-                WHEN lt.expires_at < GETDATE() THEN 'expired'
+                WHEN lt.expires_at < now() THEN 'expired'
                 WHEN lt.last_session_status IN ('EXITED', 'REQUIRES_CREDENTIALS', 'REQUIRES_QUESTIONS', 'REQUIRES_SELECTIONS') THEN 'resend_link'
                 WHEN lt.last_session_status = 'INSTITUTION_NOT_SUPPORTED' THEN 'contact_client'
                 WHEN lt.last_session_status IS NOT NULL AND lt.last_session_status != 'SUCCESS' THEN 'investigate'
@@ -173,11 +173,11 @@ async function listLinkTokens(context: Context, req: HttpRequest): Promise<void>
         ORDER BY 
             CASE 
                 WHEN lt.status = 'used' THEN 3
-                WHEN lt.expires_at < GETDATE() THEN 2
+                WHEN lt.expires_at < now() THEN 2
                 WHEN lt.last_session_status IS NOT NULL AND lt.last_session_status != 'SUCCESS' THEN 1
                 ELSE 4
             END,
-            lt.created_at DESC
+            lt.created_at DESC NULLS LAST
     `;
 
     const result = await executeQuery<LinkTokenWithStatus>(query, params);

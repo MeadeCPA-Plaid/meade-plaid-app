@@ -53,8 +53,8 @@ async function getKeyById(keyId: number): Promise<Buffer> {
     const result = await executeQuery<EncryptionKey>(
         `SELECT key_id, key_value, is_active 
          FROM encryption_keys 
-         WHERE key_id = @keyId`,
-        { keyId }
+         WHERE key_id = $1`,
+        [keyId]
     );
 
     if (!result.recordset || result.recordset.length === 0) {
@@ -92,8 +92,8 @@ async function getActiveKeyByName(keyName: string): Promise<{ keyId: number; key
     const result = await executeQuery<EncryptionKey>(
         `SELECT key_id, key_value, is_active 
          FROM encryption_keys 
-         WHERE key_name = @keyName AND is_active = 1`,
-        { keyName }
+         WHERE key_name = $1 AND is_active = true`,
+        [keyName]
     );
 
     if (!result.recordset || result.recordset.length === 0) {
@@ -114,7 +114,7 @@ async function getActiveKeyByName(keyName: string): Promise<{ keyId: number; key
  * Format: [IV (16 bytes)][Auth Tag (16 bytes)][Ciphertext (variable)]
  */
 export interface EncryptedData {
-    /** The encrypted data as a Buffer (to store in VARBINARY column) */
+    /** The encrypted data as a Buffer (to store in bytea column) */
     encryptedBuffer: Buffer;
     /** The key_id used for encryption (store in access_token_key_id column) */
     keyId: number;
@@ -232,9 +232,9 @@ export async function rotateKey(
     // Insert new key
     const insertResult = await executeQuery<{ key_id: number }>(
         `INSERT INTO encryption_keys (key_name, key_value, is_active)
-         OUTPUT INSERTED.key_id
-         VALUES (@keyName, @keyValue, 1)`,
-        { keyName: newKeyName, keyValue: newKeyValue }
+         VALUES ($1, $2, true)
+         RETURNING key_id`,
+        [newKeyName, newKeyValue]
     );
     
     const newKeyId = insertResult.recordset[0].key_id;
@@ -243,9 +243,9 @@ export async function rotateKey(
     if (oldKeyName) {
         await executeQuery(
             `UPDATE encryption_keys 
-             SET is_active = 0 
-             WHERE key_name = @keyName`,
-            { keyName: oldKeyName }
+             SET is_active = false
+             WHERE key_name = $1`,
+            [oldKeyName]
         );
     }
     

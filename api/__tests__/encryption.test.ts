@@ -203,9 +203,9 @@ describe('Encryption & Access Token Security Tests', () => {
 
             expect(keyId).toBe(TEST_KEY_ID);
 
-            // Verify query filters by is_active = 1
+            // Verify query filters by is_active = true
             const queryCall = mockExecuteQuery.mock.calls.find(call =>
-                typeof call[0] === 'string' && call[0].includes('is_active = 1')
+                typeof call[0] === 'string' && call[0].includes('is_active = true')
             );
             expect(queryCall).toBeDefined();
         });

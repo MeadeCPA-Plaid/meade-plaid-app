@@ -40,9 +40,9 @@ function database(opts: { sameYear?: any[]; otherYear?: any[] }) {
     mockQuery.mockReset();
     mockQuery.mockImplementation(async (sql: string) => {
         if (sql.includes('FROM clients')) return { recordset: [{ client_id: 1 }] };
-        if (sql.includes('WHERE doc_id = @docId')) return { recordset: [] };
-        if (sql.includes('tax_year = @taxYear')) return { recordset: opts.sameYear || [] };
-        if (sql.includes('tax_year <> @taxYear')) return { recordset: opts.otherYear || [] };
+        if (sql.includes('WHERE doc_id = $1')) return { recordset: [] };
+        if (sql.includes('tax_year = $2')) return { recordset: opts.sameYear || [] };
+        if (sql.includes('tax_year <> $2')) return { recordset: opts.otherYear || [] };
         return { recordset: [] }; // INSERT
     });
 }

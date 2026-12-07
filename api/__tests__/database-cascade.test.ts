@@ -69,17 +69,17 @@ function database(world: World) {
         if (/SELECT item_id FROM items WHERE client_id/i.test(sql)) {
             return { recordset: world.items.map((item_id) => ({ item_id })), rowsAffected: [world.items.length] };
         }
-        if (/SELECT item_id, plaid_item_id.*FROM items\s+WHERE item_id = @itemId AND is_archived = 0/is.test(sql)) {
-            const found = world.items.includes(params.itemId);
+        if (/SELECT item_id, plaid_item_id.*FROM items\s+WHERE item_id = \$1 AND is_archived = false/is.test(sql)) {
+            const found = world.items.includes(params[0]);
             return {
                 recordset: found
-                    ? [{ item_id: params.itemId, plaid_item_id: `item-${params.itemId}`, institution_name: 'Bank', access_token: Buffer.from('x'), access_token_key_id: 1 }]
+                    ? [{ item_id: params[0], plaid_item_id: `item-${params[0]}`, institution_name: 'Bank', access_token: Buffer.from('x'), access_token_key_id: 1 }]
                     : [],
                 rowsAffected: [found ? 1 : 0],
             };
         }
         if (/UPDATE accounts/i.test(sql)) return { recordset: [], rowsAffected: [accountsPerItem] };
-        if (/UPDATE t SET/i.test(sql)) {
+        if (/UPDATE transactions t SET/i.test(sql)) {
             if (world.noTransactionsTable) throw new Error("Invalid object name 'transactions'");
             return { recordset: [], rowsAffected: [transactionsPerItem] };
         }
@@ -108,10 +108,10 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             expect(context.res?.body.deleted.items).toBe(3);
             expect(context.res?.body.deleted.accounts).toBe(6);
             expect(context.res?.body.deleted.transactions).toBe(60);
-            expect(ran(/UPDATE clients SET is_archived = 1/)).toBe(true);
-            expect(ran(/UPDATE items SET is_archived = 1/)).toBe(true);
-            expect(ran(/UPDATE accounts SET is_active = 0/)).toBe(true);
-            expect(ran(/UPDATE t SET t\.is_archived = 1/)).toBe(true);
+            expect(ran(/UPDATE clients SET is_archived = true/)).toBe(true);
+            expect(ran(/UPDATE items SET is_archived = true/)).toBe(true);
+            expect(ran(/UPDATE accounts SET is_active = false/)).toBe(true);
+            expect(ran(/UPDATE transactions t SET is_archived = true/)).toBe(true);
             // holdings, investment transactions and liabilities go with each item
             expect(archiveInvestmentsForItem).toHaveBeenCalledTimes(3);
             expect(archiveLiabilitiesForItem).toHaveBeenCalledTimes(3);
@@ -127,7 +127,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             expect(context.res?.body.deleted.items).toBe(0);
             expect(context.res?.body.deleted.accounts).toBe(0);
             expect(context.res?.body.deleted.transactions).toBe(0);
-            expect(ran(/UPDATE clients SET is_archived = 1/)).toBe(true);
+            expect(ran(/UPDATE clients SET is_archived = true/)).toBe(true);
             expect(ran(/UPDATE items/)).toBe(false);
             expect(mockItemRemove).not.toHaveBeenCalled();
         });
@@ -156,7 +156,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             expect(context.res?.status).toBe(200);
             expect(context.res?.body.deleted.accounts).toBe(3);
             expect(context.res?.body.deleted.transactions).toBe(15);
-            expect(ran(/UPDATE items SET is_archived = 1/)).toBe(true);
+            expect(ran(/UPDATE items SET is_archived = true/)).toBe(true);
             expect(archiveInvestmentsForItem).toHaveBeenCalledWith(30, 'item_archived');
             expect(archiveLiabilitiesForItem).toHaveBeenCalledWith(30, 'item_archived');
         });
@@ -171,8 +171,9 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             const itemUpdates = mockExecuteQuery.mock.calls.filter((c) => /UPDATE/i.test(c[0] as string));
             expect(itemUpdates.length).toBeGreaterThan(0);
             for (const [sql, params] of itemUpdates) {
-                expect(sql).toMatch(/item_id = @itemId/);
-                expect((params as any).itemId).toBe(40);
+                const match = sql.match(/item_id = \$(\d+)/);
+                expect(match).toBeTruthy();
+                expect(params![Number(match![1]) - 1]).toBe(40);
             }
             expect(archiveInvestmentsForItem).not.toHaveBeenCalledWith(41, expect.anything());
         });

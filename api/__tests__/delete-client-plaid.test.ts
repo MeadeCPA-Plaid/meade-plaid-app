@@ -53,7 +53,7 @@ it('disconnects each bank at Plaid and archives the client last', async () => {
     expect(res.body.deleted).toMatchObject({ items: 2, accounts: 4, transactions: 20 });
 
     const calls = mockQuery.mock.calls.map((c) => c[0] as string);
-    const clientUpdate = calls.findIndex((q) => /UPDATE clients SET is_archived = 1/.test(q));
+    const clientUpdate = calls.findIndex((q) => /UPDATE clients SET is_archived = true/.test(q));
     expect(clientUpdate).toBeGreaterThan(-1);
     expect(mockArchive.mock.invocationCallOrder[1]).toBeLessThan(mockQuery.mock.invocationCallOrder[clientUpdate]);
 });
@@ -66,7 +66,7 @@ it('warns, but still archives, when Plaid could not be told for some connections
     expect(res.status).toBe(200);
     expect(res.body.plaid_removal).toEqual({ requested: 3, removed: 2, failed: 1 });
     expect(res.body.warning).toMatch(/^1 bank connection could not be disconnected at Plaid/);
-    expect(mockQuery.mock.calls.some((c) => /UPDATE clients SET is_archived = 1/.test(c[0]))).toBe(true);
+    expect(mockQuery.mock.calls.some((c) => /UPDATE clients SET is_archived = true/.test(c[0]))).toBe(true);
 });
 
 it('a client with no bank connections never calls Plaid', async () => {

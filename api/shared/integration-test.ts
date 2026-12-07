@@ -3,7 +3,7 @@
  * 
  * Run with: npx ts-node shared/integration-test.ts
  * 
- * Make sure AZURE_SQL_CONNECTION_STRING is set in your environment first!
+ * Make sure PGDATABASE is set in your environment first!
  */
 
 import { getPool, executeQuery, closePool } from './database';
@@ -27,7 +27,7 @@ async function testDatabaseConnection(): Promise<boolean> {
     
     try {
         // Test 1: Basic connection
-        log('Connecting to Azure SQL...', 'info');
+        log('Connecting to PostgreSQL...', 'info');
         await getPool();
         log('Connection pool established', 'pass');
 
@@ -44,12 +44,14 @@ async function testDatabaseConnection(): Promise<boolean> {
         // Test 3: Check tables exist
         log('Checking tables exist...', 'info');
         const tables = await executeQuery<{ name: string }>(
-            `SELECT name FROM sys.tables ORDER BY name`
+            `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY name`
         );
         const tableNames = tables.recordset.map(t => t.name);
         const expectedTables = [
-            'accounts', 'clients', 'encryption_keys', 'items', 
-            'link_tokens', 'quickbooks_tokens', 'transactions', 'webhook_log'
+            'accounts', 'client_external_ids', 'clients', 'documents', 'encryption_keys',
+            'holdings', 'investment_transactions', 'items', 'liabilities_credit',
+            'liabilities_credit_aprs', 'liabilities_mortgage', 'liabilities_student',
+            'link_sessions', 'link_tokens', 'securities', 'transactions', 'webhook_log'
         ];
         
         for (const table of expectedTables) {
@@ -64,7 +66,7 @@ async function testDatabaseConnection(): Promise<boolean> {
         // Test 4: Check encryption_keys has a key
         log('Checking encryption key exists...', 'info');
         const keys = await executeQuery<{ key_id: number; key_name: string; is_active: boolean }>(
-            `SELECT key_id, key_name, is_active FROM encryption_keys WHERE is_active = 1`
+            `SELECT key_id, key_name, is_active FROM encryption_keys WHERE is_active = true`
         );
         if (keys.recordset.length > 0) {
             log(`  Found active key: ${keys.recordset[0].key_name} (id: ${keys.recordset[0].key_id})`, 'pass');
@@ -121,9 +123,8 @@ async function testEncryption(): Promise<boolean> {
         
         // Insert encrypted data
         await executeQuery(
-            `IF NOT EXISTS (SELECT 1 FROM clients WHERE email = 'test@integration.local')
-             INSERT INTO clients (first_name, last_name, email, account_type, fiscal_year_start_date, state)
-             VALUES ('Integration', 'Test', 'test@integration.local', 'personal', '2025-01-01', 'TX')`
+            `INSERT INTO clients (first_name, last_name, email, account_type, fiscal_year_start_date, state)
+             VALUES ('Integration', 'Test', 'test@integration.local', 'personal', '2025-01-01', 'TX') ON CONFLICT (email) DO NOTHING`
         );
 
         const clientResult = await executeQuery<{ client_id: number }>(
@@ -135,20 +136,15 @@ async function testEncryption(): Promise<boolean> {
         const testPlaidItemId = `test-item-${Date.now()}`;
         await executeQuery(
             `INSERT INTO items (client_id, plaid_item_id, access_token, access_token_key_id, institution_id, institution_name)
-             VALUES (@clientId, @plaidItemId, @accessToken, @keyId, 'ins_test', 'Test Bank')`,
-            {
-                clientId: testClientId,
-                plaidItemId: testPlaidItemId,
-                accessToken: encryptedBuffer,
-                keyId: keyId
-            }
+             VALUES ($1, $2, $3, $4, 'ins_test', 'Test Bank')`,
+            [testClientId, testPlaidItemId, encryptedBuffer, keyId]
         );
         log('  Inserted encrypted token into items table', 'pass');
 
         // Retrieve and decrypt
         const itemResult = await executeQuery<{ access_token: Buffer; access_token_key_id: number }>(
-            `SELECT access_token, access_token_key_id FROM items WHERE plaid_item_id = @plaidItemId`,
-            { plaidItemId: testPlaidItemId }
+            `SELECT access_token, access_token_key_id FROM items WHERE plaid_item_id = $1`,
+            [testPlaidItemId]
         );
 
         const retrievedToken = await decrypt(
@@ -165,8 +161,8 @@ async function testEncryption(): Promise<boolean> {
 
         // Cleanup test data
         await executeQuery(
-            `DELETE FROM items WHERE plaid_item_id = @plaidItemId`,
-            { plaidItemId: testPlaidItemId }
+            `DELETE FROM items WHERE plaid_item_id = $1`,
+            [testPlaidItemId]
         );
         log('  Cleaned up test item', 'pass');
 
@@ -183,10 +179,8 @@ async function main() {
     console.log('='.repeat(50));
 
     // Check for connection string
-    if (!process.env.AZURE_SQL_CONNECTION_STRING) {
-        log('AZURE_SQL_CONNECTION_STRING not set!', 'fail');
-        console.log('\nSet it with:');
-        console.log('  export AZURE_SQL_CONNECTION_STRING="Server=tcp:..."');
+    if (!process.env.PGDATABASE) {
+        log('PGDATABASE not set!', 'fail');
         process.exit(1);
     }
 

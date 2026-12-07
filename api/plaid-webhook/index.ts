@@ -140,8 +140,8 @@ async function logWebhook(
     webhookId: string
 ): Promise<{ isNew: boolean; logId?: number }> {
     const existingResult = await executeQuery<{ log_id: number }>(
-        `SELECT log_id FROM webhook_log WHERE webhook_id = @webhookId`,
-        { webhookId }
+        `SELECT log_id FROM webhook_log WHERE webhook_id = $1`,
+        [webhookId]
     );
 
     if (existingResult.recordset.length > 0) {
@@ -152,8 +152,8 @@ async function logWebhook(
     let internalItemId: number | null = null;
     if (webhook.item_id) {
         const itemResult = await executeQuery<ItemLookup>(
-            `SELECT item_id FROM items WHERE plaid_item_id = @plaidItemId`,
-            { plaidItemId: webhook.item_id }
+            `SELECT item_id FROM items WHERE plaid_item_id = $1`,
+            [webhook.item_id]
         );
         if (itemResult.recordset.length > 0) {
             internalItemId = itemResult.recordset[0].item_id;
@@ -165,19 +165,19 @@ async function logWebhook(
             webhook_type, webhook_code, item_id, plaid_item_id, 
             payload, webhook_id, processed, created_at
         )
-        OUTPUT INSERTED.log_id
         VALUES (
-            @webhookType, @webhookCode, @itemId, @plaidItemId,
-            @payload, @webhookId, 0, GETDATE()
-        )`,
-        {
-            webhookType: webhook.webhook_type,
-            webhookCode: webhook.webhook_code,
-            itemId: internalItemId,
-            plaidItemId: webhook.item_id || null,
-            payload: JSON.stringify(webhook),
+            $1, $2, $3, $4,
+            $5, $6, false, now()
+        )
+        RETURNING log_id`,
+        [
+            webhook.webhook_type,
+            webhook.webhook_code,
+            internalItemId,
+            webhook.item_id || null,
+            JSON.stringify(webhook),
             webhookId,
-        }
+        ]
     );
 
     return { isNew: true, logId: insertResult.recordset[0].log_id };
@@ -258,8 +258,8 @@ async function updateItemStatus(
             
             // Get internal item_id
             const itemLookup = await executeQuery<{ item_id: number }>(
-                `SELECT item_id FROM items WHERE plaid_item_id = @plaidItemId`,
-                { plaidItemId: webhook.item_id }
+                `SELECT item_id FROM items WHERE plaid_item_id = $1`,
+                [webhook.item_id]
             );
             
             if (itemLookup.recordset.length > 0) {
@@ -268,27 +268,26 @@ async function updateItemStatus(
                 // One meaning of "archived": also set the flag the app filters on,
                 // so a connection the client revoked is hidden like a removed one.
                 await executeQuery(
-                    `UPDATE items SET is_archived = 1, updated_at = GETDATE() WHERE item_id = @itemId`,
-                    { itemId: internalItemId }
+                    `UPDATE items SET is_archived = true, updated_at = now() WHERE item_id = $1`,
+                    [internalItemId]
                 );
                 
                 // Archive all accounts for this item
                 await executeQuery(
                     `UPDATE accounts 
-                     SET is_active = 0, updated_at = GETDATE()
-                     WHERE item_id = @itemId`,
-                    { itemId: internalItemId }
+                     SET is_active = false, updated_at = now()
+                     WHERE item_id = $1`,
+                    [internalItemId]
                 );
                 
                 // Archive transactions
                 try {
                     await executeQuery(
-                        `UPDATE t
-                         SET t.is_archived = 1, t.archived_at = GETDATE(), t.archive_reason = 'item_archived'
-                         FROM transactions t
-                         JOIN accounts a ON t.account_id = a.account_id
-                         WHERE a.item_id = @itemId AND t.is_archived = 0`,
-                        { itemId: internalItemId }
+                        `UPDATE transactions t
+                         SET is_archived = true, archived_at = now(), archive_reason = 'item_archived'
+                         FROM accounts a
+                         WHERE t.account_id = a.account_id AND a.item_id = $1 AND t.is_archived = false`,
+                        [internalItemId]
                     );
                     context.log(`Archived transactions for item ${internalItemId}`);
                 } catch (txnError) {
@@ -336,8 +335,8 @@ async function updateItemStatus(
                 // Check if this is an established item (has cursor from previous sync)
                 const cursorCheck = await executeQuery<{ transactions_cursor: string | null }>(
                     `SELECT transactions_cursor FROM items 
-                     WHERE plaid_item_id = @plaidItemId AND is_archived = 0`,
-                    { plaidItemId }
+                     WHERE plaid_item_id = $1 AND is_archived = false`,
+                    [plaidItemId]
                 );
                 
                 const hasExistingCursor = cursorCheck.recordset.length > 0 && 
@@ -348,18 +347,18 @@ async function updateItemStatus(
                     context.log(`Item ${plaidItemId} has incremental updates available - flagging for sync`);
                     await executeQuery(
                         `UPDATE items 
-                         SET has_sync_updates = 1, updated_at = GETDATE()
-                         WHERE plaid_item_id = @plaidItemId`,
-                        { plaidItemId }
+                         SET has_sync_updates = true, updated_at = now()
+                         WHERE plaid_item_id = $1`,
+                        [plaidItemId]
                     );
                 } else if (webhook.historical_update_complete === true) {
                     // NEW ITEM with FULL history ready: Flag for initial sync
                     context.log(`Item ${plaidItemId} has FULL transaction history available - flagging for initial sync`);
                     await executeQuery(
                         `UPDATE items 
-                         SET has_sync_updates = 1, updated_at = GETDATE()
-                         WHERE plaid_item_id = @plaidItemId`,
-                        { plaidItemId }
+                         SET has_sync_updates = true, updated_at = now()
+                         WHERE plaid_item_id = $1`,
+                        [plaidItemId]
                     );
                 } else {
                     // NEW ITEM without full history: Wait for historical_update_complete
@@ -376,18 +375,13 @@ async function updateItemStatus(
     if (newStatus) {
         await executeQuery(
             `UPDATE items 
-             SET status = @status,
-                 last_error_code = @errorCode,
-                 last_error_message = @errorMessage,
-                 last_error_timestamp = CASE WHEN @errorCode IS NOT NULL THEN GETDATE() ELSE last_error_timestamp END,
-                 updated_at = GETDATE()
-             WHERE plaid_item_id = @plaidItemId`,
-            {
-                plaidItemId: webhook.item_id,
-                status: newStatus,
-                errorCode,
-                errorMessage,
-            }
+             SET status = $1,
+                 last_error_code = $2,
+                 last_error_message = $3,
+                 last_error_timestamp = CASE WHEN $2::varchar IS NOT NULL THEN now() ELSE last_error_timestamp END,
+                 updated_at = now()
+             WHERE plaid_item_id = $4`,
+            [newStatus, errorCode, errorMessage, webhook.item_id]
         );
         context.log(`Updated item ${webhook.item_id} status to: ${newStatus}`);
     }
@@ -413,8 +407,8 @@ async function handleLiabilitiesWebhook(
     // Get internal item_id and access_token
     const itemResult = await executeQuery<{ item_id: number; access_token: Buffer; access_token_key_id: number }>(
         `SELECT item_id, access_token, access_token_key_id 
-         FROM items WHERE plaid_item_id = @plaidItemId AND is_archived = 0`,
-        { plaidItemId }
+         FROM items WHERE plaid_item_id = $1 AND is_archived = false`,
+        [plaidItemId]
     );
     
     if (itemResult.recordset.length === 0) {
@@ -472,8 +466,8 @@ async function handleHoldingsWebhook(
     // Get internal item_id and access_token
     const itemResult = await executeQuery<{ item_id: number; access_token: Buffer; access_token_key_id: number }>(
         `SELECT item_id, access_token, access_token_key_id 
-         FROM items WHERE plaid_item_id = @plaidItemId AND is_archived = 0`,
-        { plaidItemId }
+         FROM items WHERE plaid_item_id = $1 AND is_archived = false`,
+        [plaidItemId]
     );
     
     if (itemResult.recordset.length === 0) {
@@ -535,8 +529,8 @@ async function handleInvestmentTransactionsWebhook(
     // Get internal item_id and access_token
     const itemResult = await executeQuery<{ item_id: number; access_token: Buffer; access_token_key_id: number }>(
         `SELECT item_id, access_token, access_token_key_id 
-         FROM items WHERE plaid_item_id = @plaidItemId AND is_archived = 0`,
-        { plaidItemId }
+         FROM items WHERE plaid_item_id = $1 AND is_archived = false`,
+        [plaidItemId]
     );
     
     if (itemResult.recordset.length === 0) {
@@ -596,16 +590,16 @@ async function handleAccountRevoked(
 
     // Get account_id before marking inactive
     const accountResult = await executeQuery<{ account_id: number }>(
-        `SELECT account_id FROM accounts WHERE plaid_account_id = @plaidAccountId`,
-        { plaidAccountId: webhook.account_id }
+        `SELECT account_id FROM accounts WHERE plaid_account_id = $1`,
+        [webhook.account_id]
     );
 
     // Mark the specific account as inactive
     await executeQuery(
         `UPDATE accounts 
-         SET is_active = 0, updated_at = GETDATE()
-         WHERE plaid_account_id = @plaidAccountId`,
-        { plaidAccountId: webhook.account_id }
+         SET is_active = false, updated_at = now()
+         WHERE plaid_account_id = $1`,
+        [webhook.account_id]
     );
 
     context.log(`Marked account ${webhook.account_id} as inactive`);
@@ -711,21 +705,21 @@ async function processSinglePublicToken(
         status: string; 
         institution_id: string | null;
     }>(
-        `SELECT item_id, status, institution_id FROM items WHERE plaid_item_id = @plaidItemId`,
-        { plaidItemId }
+        `SELECT item_id, status, institution_id FROM items WHERE plaid_item_id = $1`,
+        [plaidItemId]
     );
 
     // Check for same client + institution (active items - duplicate prevention).
-    // A bank removed in the app (is_archived = 1) or revoked by the client does not count.
+    // A bank removed in the app (is_archived = true) or revoked by the client does not count.
     // The status check can go once old rows are backfilled (database/schema/one-off-backfill-archived-items.sql).
     const existingActiveItemByInstitution = await executeQuery<{ item_id: number; plaid_item_id: string }>(
         `SELECT item_id, plaid_item_id FROM items 
-         WHERE client_id = @clientId 
-           AND institution_id = @institutionId 
-           AND is_archived = 0
+         WHERE client_id = $1
+           AND institution_id = $2
+           AND is_archived = false
            AND status != 'archived'
-           AND plaid_item_id != @plaidItemId`,
-        { clientId, institutionId, plaidItemId }
+           AND plaid_item_id != $3`,
+        [clientId, institutionId, plaidItemId]
     );
 
     let itemId: number;
@@ -755,24 +749,19 @@ async function processSinglePublicToken(
         
         await executeQuery(
             `UPDATE items 
-             SET access_token = @accessToken,
-                 access_token_key_id = @keyId,
+             SET access_token = $1,
+                 access_token_key_id = $2,
                  status = 'active',
-                 is_archived = 0,
-                 is_oauth = @isOAuth,
+                 is_archived = false,
+                 is_oauth = $3,
                  transactions_cursor = NULL,
                  transactions_cursor_last_updated = NULL,
                  last_error_code = NULL,
                  last_error_message = NULL,
                  last_error_timestamp = NULL,
-                 updated_at = GETDATE()
-             WHERE item_id = @itemId`,
-            {
-                accessToken: encryptedBuffer,
-                keyId,
-                isOAuth: isOAuth ? 1 : 0,
-                itemId,
-            }
+                 updated_at = now()
+             WHERE item_id = $4`,
+            [encryptedBuffer, keyId, Boolean(isOAuth), itemId]
         );
         context.log(`${logPrefix}Updated item ${itemId} - cleared errors, set status to active, unarchived, cleared cursor`);
         
@@ -798,8 +787,8 @@ async function processSinglePublicToken(
         // This prevents "ghost" items on Plaid's side
         try {
             const oldItemResult = await executeQuery<{ access_token: Buffer; access_token_key_id: number }>(
-                `SELECT access_token, access_token_key_id FROM items WHERE item_id = @itemId`,
-                { itemId }
+                `SELECT access_token, access_token_key_id FROM items WHERE item_id = $1`,
+                [itemId]
             );
             
             if (oldItemResult.recordset.length > 0) {
@@ -822,27 +811,21 @@ async function processSinglePublicToken(
         // Also clear the transactions_cursor since it belongs to the old access_token
         await executeQuery(
             `UPDATE items 
-             SET plaid_item_id = @plaidItemId,
-                 access_token = @accessToken,
-                 access_token_key_id = @keyId,
+             SET plaid_item_id = $1,
+                 access_token = $2,
+                 access_token_key_id = $3,
                  status = 'active',
-                 is_archived = 0,
-                 is_oauth = @isOAuth,
+                 is_archived = false,
+                 is_oauth = $4,
                  transactions_cursor = NULL,
                  transactions_cursor_last_updated = NULL,
-                 has_sync_updates = 0,
+                 has_sync_updates = false,
                  last_error_code = NULL,
                  last_error_message = NULL,
                  last_error_timestamp = NULL,
-                 updated_at = GETDATE()
-             WHERE item_id = @itemId`,
-            {
-                plaidItemId,
-                accessToken: encryptedBuffer,
-                keyId,
-                isOAuth: isOAuth ? 1 : 0,
-                itemId,
-            }
+                 updated_at = now()
+             WHERE item_id = $5`,
+            [plaidItemId, encryptedBuffer, keyId, Boolean(isOAuth), itemId]
         );
         context.log(`${logPrefix}Updated existing item ${itemId} with new plaid_item_id (duplicate prevention, unarchived, cursor cleared)`);
         
@@ -856,20 +839,12 @@ async function processSinglePublicToken(
                 client_id, plaid_item_id, access_token, access_token_key_id,
                 institution_id, institution_name, status, is_oauth
             )
-            OUTPUT INSERTED.item_id
             VALUES (
-                @clientId, @plaidItemId, @accessToken, @keyId,
-                @institutionId, @institutionName, 'active', @isOAuth
-            )`,
-            {
-                clientId,
-                plaidItemId,
-                accessToken: encryptedBuffer,
-                keyId,
-                institutionId,
-                institutionName,
-                isOAuth: isOAuth ? 1 : 0,
-            }
+                $1, $2, $3, $4,
+                $5, $6, 'active', $7
+            )
+            RETURNING item_id`,
+            [clientId, plaidItemId, encryptedBuffer, keyId, institutionId, institutionName, Boolean(isOAuth)]
         );
         itemId = insertResult.recordset[0].item_id;
         context.log(`${logPrefix}Created new item: ${itemId}${isOAuth ? ' (OAuth)' : ''}`);
@@ -898,8 +873,8 @@ async function processSinglePublicToken(
         
         // Check if this exact plaid_account_id already exists
         const existingAccount = await executeQuery<{ account_id: number }>(
-            `SELECT account_id FROM accounts WHERE plaid_account_id = @plaidAccountId`,
-            { plaidAccountId: account.account_id }
+            `SELECT account_id FROM accounts WHERE plaid_account_id = $1`,
+            [account.account_id]
         );
 
         if (existingAccount.recordset.length > 0) {
@@ -908,25 +883,25 @@ async function processSinglePublicToken(
             
             await executeQuery(
                 `UPDATE accounts 
-                 SET account_name = @accountName,
-                     official_name = @officialName,
-                     current_balance = @currentBalance,
-                     available_balance = @availableBalance,
-                     credit_limit = @creditLimit,
-                     mask = @mask,
-                     is_active = 1,
-                     last_updated_datetime = GETDATE(),
-                     updated_at = GETDATE()
-                 WHERE account_id = @accountId`,
-                {
-                    accountName: account.name,
-                    officialName: account.official_name,
-                    currentBalance: account.balances.current,
-                    availableBalance: account.balances.available,
-                    creditLimit: account.balances.limit,
+                 SET account_name = $1,
+                     official_name = $2,
+                     current_balance = $3,
+                     available_balance = $4,
+                     credit_limit = $5,
+                     mask = $6,
+                     is_active = true,
+                     last_updated_datetime = now(),
+                     updated_at = now()
+                 WHERE account_id = $7`,
+                [
+                    account.name,
+                    account.official_name,
+                    account.balances.current,
+                    account.balances.available,
+                    account.balances.limit,
                     mask,
                     accountId,
-                }
+                ]
             );
             context.log(`${logPrefix}Updated existing account ${account.account_id}`);
             
@@ -943,23 +918,23 @@ async function processSinglePublicToken(
                     is_active, last_updated_datetime
                 )
                 VALUES (
-                    @itemId, @plaidAccountId, @accountName, @officialName,
-                    @accountType, @accountSubtype, @mask,
-                    @currentBalance, @availableBalance, @creditLimit,
-                    1, GETDATE()
+                    $1, $2, $3, $4,
+                    $5, $6, $7,
+                    $8, $9, $10,
+                    true, now()
                 )`,
-                {
+                [
                     itemId,
-                    plaidAccountId: account.account_id,
-                    accountName: account.name,
-                    officialName: account.official_name,
-                    accountType: account.type,
-                    accountSubtype: account.subtype,
+                    account.account_id,
+                    account.name,
+                    account.official_name,
+                    account.type,
+                    account.subtype,
                     mask,
-                    currentBalance: account.balances.current,
-                    availableBalance: account.balances.available,
-                    creditLimit: account.balances.limit,
-                }
+                    account.balances.current,
+                    account.balances.available,
+                    account.balances.limit,
+                ]
             );
             context.log(`${logPrefix}Created new account ${account.account_id}`);
         }
@@ -970,19 +945,14 @@ async function processSinglePublicToken(
     // Step 6: Mark accounts NOT in Plaid response as inactive
     // These are accounts the user deselected or that no longer exist at the bank
     if (processedPlaidAccountIds.length > 0) {
-        // Build parameterized list for IN clause
-        const placeholders = processedPlaidAccountIds.map((_, i) => `@id${i}`).join(',');
-        const params: Record<string, any> = { itemId };
-        processedPlaidAccountIds.forEach((id, i) => {
-            params[`id${i}`] = id;
-        });
+        const params = [itemId, processedPlaidAccountIds];
         
         // First, get the account_ids that will be deselected (for transaction/liability archiving)
         const deselectedAccounts = await executeQuery<{ account_id: number }>(
             `SELECT account_id FROM accounts 
-             WHERE item_id = @itemId 
-               AND plaid_account_id NOT IN (${placeholders})
-               AND is_active = 1`,
+             WHERE item_id = $1
+               AND plaid_account_id <> ALL($2::text[])
+               AND is_active = true`,
             params
         );
         const deselectedAccountIds = deselectedAccounts.recordset.map(a => a.account_id);
@@ -990,10 +960,10 @@ async function processSinglePublicToken(
         // Mark accounts as inactive
         await executeQuery(
             `UPDATE accounts 
-             SET is_active = 0, updated_at = GETDATE()
-             WHERE item_id = @itemId 
-               AND plaid_account_id NOT IN (${placeholders})
-               AND is_active = 1`,
+             SET is_active = false, updated_at = now()
+             WHERE item_id = $1
+               AND plaid_account_id <> ALL($2::text[])
+               AND is_active = true`,
             params
         );
         context.log(`${logPrefix}Marked deselected accounts as inactive for item ${itemId}`);
@@ -1003,12 +973,13 @@ async function processSinglePublicToken(
             try {
                 await executeQuery(
                     `UPDATE transactions 
-                     SET is_archived = 1, 
-                         archived_at = GETDATE(),
+                     SET is_archived = true,
+                         archived_at = now(),
                          archive_reason = 'account_deselected',
-                         updated_at = GETDATE()
-                     WHERE account_id IN (${deselectedAccountIds.join(',')}) 
-                       AND is_archived = 0`
+                         updated_at = now()
+                     WHERE account_id = ANY($1::integer[])
+                       AND is_archived = false`,
+                    [deselectedAccountIds]
                 );
                 context.log(`${logPrefix}Archived transactions for ${deselectedAccountIds.length} deselected accounts`);
             } catch (txError) {
@@ -1051,24 +1022,24 @@ async function processSinglePublicToken(
             if (syncResult.added === 0 && syncResult.modified === 0 && syncResult.isInitialSync) {
                 context.log(`${logPrefix}Initial sync returned 0 transactions - Plaid may still be processing. Setting has_sync_updates=1`);
                 await executeQuery(
-                    `UPDATE items SET has_sync_updates = 1, updated_at = GETDATE() WHERE item_id = @itemId`,
-                    { itemId }
+                    `UPDATE items SET has_sync_updates = true, updated_at = now() WHERE item_id = $1`,
+                    [itemId]
                 );
             }
         } else {
             context.log.warn(`${logPrefix}Initial sync returned error: ${syncResult.error}`);
             // Set flag so CPA can retry
             await executeQuery(
-                `UPDATE items SET has_sync_updates = 1, updated_at = GETDATE() WHERE item_id = @itemId`,
-                { itemId }
+                `UPDATE items SET has_sync_updates = true, updated_at = now() WHERE item_id = $1`,
+                [itemId]
             );
         }
     } catch (syncErr) {
         context.log.warn(`${logPrefix}Could not perform initial transaction sync (non-fatal): ${redact(syncErr)}`);
         // Set flag so CPA can retry
         await executeQuery(
-            `UPDATE items SET has_sync_updates = 1, updated_at = GETDATE() WHERE item_id = @itemId`,
-            { itemId }
+            `UPDATE items SET has_sync_updates = true, updated_at = now() WHERE item_id = $1`,
+            [itemId]
         );
     }
 
@@ -1151,8 +1122,8 @@ async function handleSessionFinished(
     const linkLookup = await executeQuery<{ link_token: string; client_id: number; status: string }>(
         `SELECT link_token, client_id, status 
          FROM link_tokens 
-         WHERE link_token = @linkToken`,
-        { linkToken: webhook.link_token }
+         WHERE link_token = $1`,
+        [webhook.link_token]
     );
 
     if (linkLookup.recordset.length === 0) {
@@ -1180,17 +1151,10 @@ async function handleSessionFinished(
                 error_code, error_message, error_type
             )
             VALUES (
-                @linkToken, @linkSessionId, @status,
-                @errorCode, @errorMessage, @errorType
+                $1, $2, $3,
+                $4, $5, $6
             )`,
-            {
-                linkToken,
-                linkSessionId: webhook.link_session_id || null,
-                status: sessionStatus,
-                errorCode,
-                errorMessage,
-                errorType,
-            }
+            [linkToken, webhook.link_session_id || null, sessionStatus, errorCode, errorMessage, errorType]
         );
     } catch (sessionErr) {
         // Table might not exist yet - log but continue
@@ -1201,19 +1165,13 @@ async function handleSessionFinished(
     try {
         await executeQuery(
             `UPDATE link_tokens 
-             SET last_session_status = @status,
-                 last_session_error_code = @errorCode,
-                 last_session_error_message = @errorMessage,
-                 attempt_count = ISNULL(attempt_count, 0) + 1,
-                 link_session_id = @linkSessionId
-             WHERE link_token = @linkToken`,
-            {
-                linkToken,
-                status: sessionStatus,
-                errorCode,
-                errorMessage,
-                linkSessionId: webhook.link_session_id || null,
-            }
+             SET last_session_status = $1,
+                 last_session_error_code = $2,
+                 last_session_error_message = $3,
+                 attempt_count = COALESCE(attempt_count, 0) + 1,
+                 link_session_id = $4
+             WHERE link_token = $5`,
+            [sessionStatus, errorCode, errorMessage, webhook.link_session_id || null, linkToken]
         );
     } catch (updateErr) {
         // Columns might not exist yet - log but continue
@@ -1349,9 +1307,9 @@ async function handleSessionFinished(
     // Step 7: Mark link_token as used
     await executeQuery(
         `UPDATE link_tokens 
-         SET status = 'used', used_at = GETDATE()
-         WHERE link_token = @linkToken`,
-        { linkToken: webhook.link_token }
+         SET status = 'used', used_at = now()
+         WHERE link_token = $1`,
+        [webhook.link_token]
     );
 
     // Log summary
@@ -1386,11 +1344,11 @@ async function markWebhookProcessed(
 ): Promise<void> {
     await executeQuery(
         `UPDATE webhook_log 
-         SET processed = 1, 
-             processed_at = GETDATE(),
-             error_message = @errorMessage
-         WHERE log_id = @logId`,
-        { logId, errorMessage: errorMessage || null }
+         SET processed = true,
+             processed_at = now(),
+             error_message = $1
+         WHERE log_id = $2`,
+        [errorMessage || null, logId]
     );
 }
 

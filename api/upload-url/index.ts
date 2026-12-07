@@ -91,8 +91,8 @@ const httpTrigger: AzureFunction = async function (
 
         // Confirm the client_uuid actually exists before handing out a SAS URL for it
         const clientCheck = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE client_uuid = @clientUuid AND is_archived = 0`,
-            { clientUuid: body.clientUuid }
+            `SELECT client_id FROM clients WHERE client_uuid = $1 AND is_archived = false`,
+            [body.clientUuid]
         );
 
         if (clientCheck.recordset.length === 0) {

@@ -104,8 +104,8 @@ const httpTrigger: AzureFunction = async function (
 
         // Verify client exists
         const clientResult = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE client_id = @clientId`,
-            { clientId: clientIdNum }
+            `SELECT client_id FROM clients WHERE client_id = $1`,
+            [clientIdNum]
         );
 
         if (clientResult.recordset.length === 0) {
@@ -135,9 +135,9 @@ const httpTrigger: AzureFunction = async function (
                 updated_at,
                 is_archived
             FROM items
-            WHERE client_id = @clientId AND is_archived = 0
-            ORDER BY created_at DESC`,
-            { clientId: clientIdNum }
+            WHERE client_id = $1 AND is_archived = false
+            ORDER BY created_at DESC NULLS LAST`,
+            [clientIdNum]
         );
 
         // If no items, return empty array
@@ -167,8 +167,9 @@ const httpTrigger: AzureFunction = async function (
                 is_active,
                 last_updated_datetime
             FROM accounts
-            WHERE item_id IN (${itemIds.join(',')})
-            ORDER BY account_type, account_name`
+            WHERE item_id = ANY($1::integer[])
+            ORDER BY account_type, account_name NULLS FIRST`,
+            [itemIds]
         );
 
         // Group accounts by item_id
