@@ -3,7 +3,9 @@
 This is an internal, staff-facing tool for Meade CPA, an accounting and tax firm. It's the intake point for client financial data, pulling bank transactions, holdings, and liabilities data via Plaid, and giving staff one place to upload and manage client documents. Plaid data lives in Azure SQL. Uploaded files live in Azure Blob Storage. From there, staff generate an export and hand it off to TaxDome, the firm's internal source of truth for client records.
 
 
-## Architecture overview
+The sandbox VM has a separate Express host for the existing handlers and React build. See the [sandbox deployment and rollback guide](docs/SANDBOX-NODE.md).
+
+## Azure architecture overview
 
 The React frontend is served by Azure Static Web Apps and calls the Azure Functions HTTP API. Functions use Plaid for bank-linking, webhooks, and financial-data synchronization; Azure SQL for storing client and financial records; and Azure Blob Storage for file content. Staff-uploaded documents are stored in Azure Blob Storage and are manually moved to TaxDome. The export function produces a downloadable ZIP of all client Plaid-sourced financial data. The current TaxDome step is also outside the application: staff download the export and manually move the required files into TaxDome. The high-level data direction is shown below. 
 
