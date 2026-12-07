@@ -3,7 +3,7 @@
  * under another tax year. Nothing is stored for this: the list query works it out.
  */
 jest.mock('../shared/auth', () => ({
-    requireAuth: jest.fn(() => ({ userId: 'u1', userDetails: 'staff@example.com', identityProvider: 'aad', userRoles: [] })),
+    requireAuth: jest.fn(() => ({ userId: 'staff@example.com', userDetails: 'staff@example.com', identityProvider: 'cloudflare-access', userRoles: ['authenticated'] })),
     getStaffIdentity: jest.fn(() => 'staff@example.com'),
 }));
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));

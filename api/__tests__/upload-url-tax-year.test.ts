@@ -2,7 +2,7 @@
  * /api/upload-url: the tax year is required and is never guessed.
  */
 jest.mock('../shared/auth', () => ({
-    requireAuth: jest.fn(() => ({ userId: 'u1', userDetails: 'staff@example.com', identityProvider: 'aad', userRoles: [] })),
+    requireAuth: jest.fn(() => ({ userId: 'staff@example.com', userDetails: 'staff@example.com', identityProvider: 'cloudflare-access', userRoles: ['authenticated'] })),
 }));
 jest.mock('../shared/database', () => ({
     executeQuery: jest.fn(async () => ({ recordset: [{ client_id: 1 }] })),

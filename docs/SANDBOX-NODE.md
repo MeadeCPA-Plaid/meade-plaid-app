@@ -1,6 +1,6 @@
 # Run the Node host on the sandbox VM
 
-The existing tunnel for `test.meadecpa.tax` reaches `127.0.0.1:8181`. The Node service replaces the placeholder on that port and serves both the React build and the API. This step requires no Cloudflare dashboard changes. Keep the sandbox Access policy in place.
+The existing tunnel for `test.meadecpa.tax` reaches `127.0.0.1:8181`. The Node service replaces the placeholder on that port and serves both the React build and the API. Cloudflare Access controls staff entry through Microsoft Entra.
 
 ## Deploy after merge
 
@@ -19,16 +19,25 @@ The script runs both builds, installs the API's production dependencies in a tem
 
 ## Settings and staff access
 
-The unit sets `PORT=8181`, `ALLOWED_ORIGIN=https://test.meadecpa.tax` for browser responses, and `NODE_OPTIONS=--experimental-global-webcrypto` for Node 18. Systemd reads optional overrides from `/etc/meade-sandbox/app.env`. Leave these three values as supplied for this VM. The server refuses to start if `ALLOW_DEV_AUTH_BYPASS=true`.
+The unit sets `PORT=8181`, `ALLOWED_ORIGIN=https://test.meadecpa.tax` for browser responses, and `NODE_OPTIONS=--experimental-global-webcrypto` for Node 18. Systemd reads optional overrides from `/etc/meade-sandbox/app.env`. Leave these three values as supplied for this VM.
 
-Ping and frontend delivery require no secrets. The handlers use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and the existing Azure Blob and Plaid settings. Staff sign-in inside the app is scheduled for step 7. The Node host discards incoming Azure principal headers because the VM has no trusted Azure identity proxy. Protected endpoints should return 401. Staff provisioning stays with the existing Entra and Cloudflare Access policy. This release creates no staff records.
+Before deployment, add both settings to the sandbox service's environment file at `/etc/meade-sandbox/app.env`. Keep its existing permissions and other settings. The service reads this file at restart.
+
+| Setting | Meaning |
+| --- | --- |
+| `CF_ACCESS_TEAM_DOMAIN` | The Cloudflare Zero Trust team hostname alone, without a scheme or path. The API uses this host to verify the token issuer and fetch signing keys over HTTPS. |
+| `CF_ACCESS_AUD` | The application audience (AUD) tag from the sandbox Access application's settings. It identifies the application the token must be issued for. |
+
+Missing settings cause protected API calls to return 401. The service needs outbound HTTPS access to the team hostname. The handlers continue to use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and existing Azure Blob and Plaid settings.
+
+In the Cloudflare dashboard, confirm the staff Access application covers `test.meadecpa.tax` with its existing Entra policy. Keep anonymous access scoped to `/api/ping`, `/api/plaid/webhook`, `/bank/link-complete`, `/access-denied` and the built frontend assets those pages load under `/static/`. Keep the existing tunnel destination. Plaid still verifies the webhook signature in the app. To add staff, grant the person access through the Entra group or policy used by the sandbox Access application. The app takes their identity from the verified token.
 
 ## What to click
 
-1. Open `https://test.meadecpa.tax/api/ping`. Look for `"ok":true` and a timestamp.
-2. Open `https://test.meadecpa.tax/` and refresh. The React page should replace the placeholder.
-3. Open `https://test.meadecpa.tax/bank/link-complete` directly and refresh to check the React return page.
-4. Open `https://test.meadecpa.tax/api/clients`. After any edge login, expect the API's 401 response. Open `https://test.meadecpa.tax/api/sandbox/test` and expect 404.
+1. In a private window, open `https://test.meadecpa.tax/`, sign in through Access, and check that the account menu shows your email beside it.
+2. Open a client from the staff dashboard and confirm the page loads.
+3. Open the account menu and choose **Sign Out**. In a fresh private session, open the dashboard and confirm Access prompts for login.
+4. While signed out, open `/bank/link-complete`, `/access-denied` and `/api/ping` directly on the sandbox hostname. Confirm the bank confirmation, access-denied message and health response respectively.
 
 ## Roll back
 
@@ -58,5 +67,7 @@ For a later Node deployment, restore its saved predecessor with the following co
   curl --fail --silent --show-error http://127.0.0.1:8181/api/ping
 )
 ```
+
+For the login change, restore the preceding Node release using the commands above and keep the Cloudflare staff policy active. Restore the service environment file from its protected backup if needed. The two Access settings can stay in the file during rollback. The previous Node release refuses staff API requests on the VM.
 
 Application rollback uses the saved release on disk. The deployment operates only on application files and the sandbox service. Database and document recovery are outside this host change.

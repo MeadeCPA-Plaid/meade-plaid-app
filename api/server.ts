@@ -1,6 +1,8 @@
 import express, { ErrorRequestHandler, Request } from 'express';
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import path from 'path';
+import { unauthorizedBody, verifyAccessAssertion } from './shared/auth';
+import { allowOriginHeader } from './shared/http';
 import { newCorrelationId } from './shared/safe-log';
 
 interface Manifest {
@@ -60,12 +62,13 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
             const context = { invocationId, bindingData: { ...req.params }, log, res: {} as FunctionResponse };
             try {
                 const headers = { ...req.headers };
-                // Only Azure's trusted edge can supply this identity.
+                // Handlers only need the verified principal.
+                delete headers['cf-access-jwt-assertion'];
                 delete headers['x-ms-client-principal'];
                 const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : undefined;
                 const url = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
                 await handler(context, {
-                    method: req.method, url, headers, params: req.params,
+                    method: req.method, url, headers, params: req.params, principal: res.locals.principal,
                     query: Object.fromEntries(new URL(url).searchParams),
                     rawBody, body: requestBody(req, rawBody),
                 });
@@ -80,6 +83,16 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
             }
         });
     }
+    app.use('/api', async (req, res, next) => {
+        if (req.path === '/ping' || req.path === '/plaid/webhook') return next();
+        const principal = await verifyAccessAssertion(req.get('Cf-Access-Jwt-Assertion'));
+        if (!principal) {
+            res.set(allowOriginHeader()).status(401).json(unauthorizedBody);
+            return;
+        }
+        res.locals.principal = principal;
+        next();
+    });
     app.use('/api', express.raw({ type: () => true, limit: '100mb' }), api, (_req, res) => {
         res.status(404).end();
     });
@@ -98,7 +111,6 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) {
-    if (process.env.ALLOW_DEV_AUTH_BYPASS === 'true') throw new Error('Disable the development auth bypass');
     const port = Number(process.env.PORT ?? '8181');
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
     createApp().listen(port, '127.0.0.1');
