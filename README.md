@@ -1,13 +1,13 @@
 # Meade CPA Financial Data Platform
 
-This is an internal, staff-facing tool for Meade CPA, an accounting and tax firm. It's the intake point for client financial data, pulling bank transactions, holdings, and liabilities data via Plaid, and giving staff one place to upload and manage client documents. Plaid data lives in Azure SQL. Uploaded files live in Azure Blob Storage. From there, staff generate an export and hand it off to TaxDome, the firm's internal source of truth for client records.
+This is an internal, staff-facing tool for Meade CPA, an accounting and tax firm. It's the intake point for client financial data, pulling bank transactions, holdings, and liabilities data via Plaid, and giving staff one place to upload and manage client documents. The sandbox API stores Plaid data in PostgreSQL. Uploaded files live in Azure Blob Storage. From there, staff generate an export and hand it off to TaxDome, the firm's internal source of truth for client records.
 
 
-The sandbox VM has a separate Express host for the existing handlers and React build. See the [sandbox deployment and rollback guide](docs/SANDBOX-NODE.md).
+The sandbox VM has a separate Express host for the existing handlers and React build. See the [sandbox deployment and rollback guide](docs/SANDBOX-NODE.md) and [database setup and recovery guide](docs/SANDBOX-POSTGRES.md).
 
-## Azure architecture overview
+## Previous Azure architecture
 
-The React frontend is served by Azure Static Web Apps and calls the Azure Functions HTTP API. Functions use Plaid for bank-linking, webhooks, and financial-data synchronization; Azure SQL for storing client and financial records; and Azure Blob Storage for file content. Staff-uploaded documents are stored in Azure Blob Storage and are manually moved to TaxDome. The export function produces a downloadable ZIP of all client Plaid-sourced financial data. The current TaxDome step is also outside the application: staff download the export and manually move the required files into TaxDome. The high-level data direction is shown below. 
+In the original Azure deployment, the React frontend used Azure Static Web Apps and called the Azure Functions HTTP API. On the sandbox VM, the Node host runs those handlers with PostgreSQL for client and financial records. Plaid still handles bank linking and synchronization. Staff-uploaded documents stay in Azure Blob Storage. The export function produces a downloadable ZIP of all client Plaid-sourced financial data. The current TaxDome step is also outside the application: staff download the export and manually move the required files into TaxDome. The high-level data direction is shown below.
 
 ```mermaid
 flowchart LR
@@ -27,13 +27,13 @@ flowchart LR
     SQL -->|Export queries| API
     API -->|Generated CSV ZIP,<br/>Plaid data only| ZIP
     ZIP -->|Staff manually uploads| TD
-    BLOB -->|Staff manually uploads| TD
 ```
 ### Tech stack
 
 - Frontend: React, TypeScript, Material-UI
-- Backend: Azure Functions, Node.js, TypeScript
-- Database: Azure SQL Database (Serverless tier), Azure Blob Storage
+- Backend: Node.js 18.19.1, Express, TypeScript, existing HTTP handlers
+- Database: PostgreSQL on the sandbox VM
+- Document files: Azure Blob Storage
 - Authentication: Azure Static Web Apps built-in auth (Entra ID as identity provider)
 - Infrastructure: Azure Static Web Apps, GitHub Actions CI/CD
 
@@ -68,17 +68,17 @@ flowchart LR
 
 ## Data flow
 
-### Plaid to Azure SQL
+### Plaid to PostgreSQL
 
 1. Staff create or select a client and request a link token from `/api/plaid/link-token`.
 2. The client completes Plaid Hosted Link. Plaid sends `SESSION_FINISHED` to `/api/plaid/webhook`; the handler exchanges the public token, encrypts the access token, and creates or updates the Plaid Item and its accounts.
 3. Plaid sends webhooks when transaction, liability, investment, account, or connection state changes. The webhook handler records the event, updates Item status, and marks transaction updates available or starts the relevant sync work.
-4. Transaction sync uses Plaid's cursor-based `/transactions/sync` flow and writes additions, changes, removals to transaction data to Azure SQL. 
+4. Transaction sync uses Plaid's cursor-based `/transactions/sync` flow and writes additions, changes, removals to transaction data in PostgreSQL.
 5. Staff view the resulting records through the client detail page. The UI can also request an explicit transaction sync or refresh.
 
 ### Documents and export to TaxDome
 
-For a document, the browser requests `/api/upload-url`, uploads directly to Blob Storage, computes a SHA-256 hash, and calls `POST /api/documents`. The API verifies that the blob exists, rejects duplicate content for the same client and tax year, and records the document metadata in Azure SQL. Separately, `GET /api/export-client-data` queries Azure SQL and streams a ZIP of Plaid-derived CSVs to the browser. Staff currently download the ZIP and manually upload the required export and document files into TaxDome. 
+For a document, the browser requests `/api/upload-url`, uploads directly to Blob Storage, computes a SHA-256 hash, and calls `POST /api/documents`. The API verifies that the blob exists, rejects duplicate content for the same client and tax year, and records the document metadata in PostgreSQL. Separately, `GET /api/export-client-data` queries PostgreSQL and streams a ZIP of Plaid-derived CSVs to the browser. Staff currently download the ZIP and manually bring the CSV data into TaxDome.
 
 ## Database schema
 
@@ -117,7 +117,7 @@ npm install --prefix api
 npm install -g azure-functions-core-tools@4 --unsafe-perm true
 ```
 
-Configure local API settings securely, including `AZURE_SQL_CONNECTION_STRING`, `AZURE_STORAGE_CONNECTION_STRING`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, and the other values required by the Functions.
+Configure local API settings securely, including `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `AZURE_STORAGE_CONNECTION_STRING`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, and the other values required by the Functions.
 
 Start the two processes in separate terminals:
 
