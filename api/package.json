@@ -7,6 +7,7 @@
     "watch": "tsc -w",
     "prestart": "npm run build",
     "start": "node --experimental-global-webcrypto dist/server.js",
+    "pretest": "node scripts/build-runtime.cjs",
     "test": "jest",
     "test:watch": "jest --watch",
     "lint": "eslint . --ext .ts"

@@ -1,14 +1,5 @@
-/**
- * Auth utility — in-code principal check
- *
- * The Entra edge gate in staticwebapp.config.json is the first lock on
- * /api/*. This is the second, independent lock: every Function reads the
- * x-ms-client-principal header itself and rejects requests without one.
- *
- * @module shared/auth
- */
-
-import { Context, HttpRequest } from '@azure/functions';
+import type { Context, HttpRequest } from '@azure/functions';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 export interface ClientPrincipal {
     identityProvider: string;
@@ -17,64 +8,42 @@ export interface ClientPrincipal {
     userRoles: string[];
 }
 
-export function getClientPrincipal(req: HttpRequest): ClientPrincipal | null {
-    const header = req.headers?.['x-ms-client-principal'];
-    if (!header) {
-        return null;
-    }
+let cachedKeys: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
+export async function verifyAccessAssertion(assertion: string | undefined): Promise<ClientPrincipal | null> {
+    const domain = process.env.CF_ACCESS_TEAM_DOMAIN?.trim();
+    const audience = process.env.CF_ACCESS_AUD?.trim();
+    if (!assertion || !domain || !audience || !/^[a-z0-9.-]+$/i.test(domain)) return null;
+
+    const issuer = `https://${domain}`;
     try {
-        const decoded = Buffer.from(header, 'base64').toString('utf-8');
-        const principal = JSON.parse(decoded) as ClientPrincipal;
-
-        if (!principal.userId || !principal.userDetails) {
-            return null;
+        if (cachedKeys?.issuer !== issuer) {
+            cachedKeys = { issuer, keys: createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer)) };
         }
-
-        return principal;
+        const { payload } = await jwtVerify(assertion, cachedKeys.keys, {
+            algorithms: ['RS256'], issuer, audience, requiredClaims: ['exp', 'email'],
+        });
+        if (typeof payload.email !== 'string') return null;
+        const email = payload.email.trim().toLowerCase();
+        if (!email) return null;
+        return { identityProvider: 'cloudflare-access', userId: email, userDetails: email, userRoles: ['authenticated'] };
     } catch {
         return null;
     }
 }
 
-/**
- * Local-dev-only bypass. Requires BOTH:
- *   1. Not running as a real deployed Function App (AZURE_FUNCTIONS_ENVIRONMENT
- *      is either unset or 'Development' — Azure always sets this on deployed apps).
- *   2. ALLOW_DEV_AUTH_BYPASS === 'true' — must be explicitly set in your own
- *      local.settings.json. Never set as a real App Setting anywhere deployed.
- */
-function isDevBypassActive(): boolean {
-    const isRunningInAzure = !!process.env.WEBSITE_INSTANCE_ID;
-    return !isRunningInAzure && process.env.ALLOW_DEV_AUTH_BYPASS === 'true';
-}
+export const unauthorizedBody = { error: 'Unauthorized: no valid client principal found' };
 
 export function requireAuth(
     context: Context,
-    req: HttpRequest,
+    req: HttpRequest & { principal?: ClientPrincipal },
     corsHeaders: Record<string, string>
 ): ClientPrincipal | null {
-    const principal = getClientPrincipal(req);
-
-    if (principal) {
-        return principal;
-    }
-
-    if (isDevBypassActive()) {
-        context.log.warn(
-            'AUTH BYPASSED — local dev only. This must never be true on a deployed environment.'
-        );
-        return {
-            identityProvider: 'dev-bypass',
-            userId: 'local-dev-user',
-            userDetails: 'local-dev@codespace',
-            userRoles: ['authenticated'],
-        };
-    }
-
+    // The Node adapter supplies this property after verification, outside the browser inputs.
+    if (req.principal) return req.principal;
     context.res = {
         status: 401,
-        body: { error: 'Unauthorized: no valid client principal found' },
+        body: unauthorizedBody,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
     return null;
