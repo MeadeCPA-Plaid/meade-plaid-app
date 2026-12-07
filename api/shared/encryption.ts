@@ -3,7 +3,7 @@
  * Uses AES-256-GCM for authenticated encryption
  * 
  * Security notes:
- * - Keys are stored in the encryption_keys table (migrate to Azure Key Vault for production)
+ * - Data keys are wrapped with the file-backed master key before storage
  * - Each encrypted value includes a random IV for uniqueness
  * - GCM mode provides both encryption and authentication (tamper detection)
  * 
@@ -11,7 +11,8 @@
  */
 
 import crypto from 'crypto';
-import { executeQuery } from './database';
+import { loadMasterKey, readMasterKeyFile, wrapKey, unwrapKey } from './key-envelope';
+import { executeQuery, getPool } from './database';
 
 // AES-256-GCM configuration
 const ALGORITHM = 'aes-256-gcm';
@@ -51,7 +52,7 @@ async function getKeyById(keyId: number): Promise<Buffer> {
     }
 
     const result = await executeQuery<EncryptionKey>(
-        `SELECT key_id, key_value, is_active 
+        `SELECT key_id, key_name, key_value, is_active
          FROM encryption_keys 
          WHERE key_id = $1`,
         [keyId]
@@ -68,9 +69,10 @@ async function getKeyById(keyId: number): Promise<Buffer> {
     }
 
     // Cache the key
-    keyCache.set(keyId, key.key_value);
+    const value = unwrapKey(key.key_value, loadMasterKey(), key.key_name);
+    keyCache.set(keyId, value);
     
-    return key.key_value;
+    return value;
 }
 
 /**
@@ -90,7 +92,7 @@ async function getActiveKeyByName(keyName: string): Promise<{ keyId: number; key
     }
 
     const result = await executeQuery<EncryptionKey>(
-        `SELECT key_id, key_value, is_active 
+        `SELECT key_id, key_name, key_value, is_active
          FROM encryption_keys 
          WHERE key_name = $1 AND is_active = true`,
         [keyName]
@@ -103,10 +105,11 @@ async function getActiveKeyByName(keyName: string): Promise<{ keyId: number; key
     const key = result.recordset[0];
     
     // Cache both mappings
-    keyCache.set(key.key_id, key.key_value);
+    const value = unwrapKey(key.key_value, loadMasterKey(), key.key_name);
+    keyCache.set(key.key_id, value);
     keyNameCache.set(keyName, key.key_id);
     
-    return { keyId: key.key_id, keyValue: key.key_value };
+    return { keyId: key.key_id, keyValue: value };
 }
 
 /**
@@ -227,14 +230,14 @@ export async function rotateKey(
     oldKeyName?: string
 ): Promise<number> {
     // Generate new 256-bit key
-    const newKeyValue = crypto.randomBytes(32);
+    const wrappedKey = wrapKey(crypto.randomBytes(32), loadMasterKey(), newKeyName);
     
     // Insert new key
     const insertResult = await executeQuery<{ key_id: number }>(
         `INSERT INTO encryption_keys (key_name, key_value, is_active)
          VALUES ($1, $2, true)
          RETURNING key_id`,
-        [newKeyName, newKeyValue]
+        [newKeyName, wrappedKey]
     );
     
     const newKeyId = insertResult.recordset[0].key_id;
@@ -253,4 +256,45 @@ export async function rotateKey(
     clearKeyCache();
     
     return newKeyId;
+}
+
+/** Offline rotation. Stop all users of this database before switching key files. */
+export async function rewrapAllKeys(oldMasterKeyFile: string, newMasterKeyFile: string): Promise<void> {
+    const oldMaster = readMasterKeyFile(oldMasterKeyFile);
+    const newMaster = readMasterKeyFile(newMasterKeyFile);
+    const db = await getPool();
+    const client = await db.connect();
+    let discardClient = false;
+    try {
+        await client.query('BEGIN');
+        await client.query('LOCK TABLE encryption_keys IN SHARE ROW EXCLUSIVE MODE');
+        const { rows } = await client.query<EncryptionKey>(
+            'SELECT key_id, key_name, key_value FROM encryption_keys ORDER BY key_id'
+        );
+        for (const row of rows) {
+            const dataKey = unwrapKey(row.key_value, oldMaster, row.key_name);
+            const wrapped = wrapKey(dataKey, newMaster, row.key_name);
+            const result = await client.query<EncryptionKey>(
+                `UPDATE encryption_keys SET key_value = $1 WHERE key_id = $2
+                 RETURNING key_id, key_name, key_value`,
+                [wrapped, row.key_id]
+            );
+            const saved = result.rows[0];
+            if (!saved || saved.key_id !== row.key_id || saved.key_name !== row.key_name ||
+                !crypto.timingSafeEqual(dataKey, unwrapKey(saved.key_value, newMaster, saved.key_name))) {
+                throw new Error('Stored data key failed verification');
+            }
+        }
+        await client.query('COMMIT');
+    } catch {
+        try {
+            await client.query('ROLLBACK');
+        } catch {
+            discardClient = true;
+        }
+        // PostgreSQL diagnostics can contain row values.
+        throw new Error('Master key rotation failed');
+    } finally {
+        client.release(discardClient);
+    }
 }

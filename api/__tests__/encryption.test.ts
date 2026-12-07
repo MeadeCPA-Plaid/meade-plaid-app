@@ -12,6 +12,10 @@
  */
 
 import crypto from 'crypto';
+import * as envelope from '../shared/key-envelope';
+
+const master = crypto.randomBytes(32);
+jest.spyOn(envelope, 'loadMasterKey').mockReturnValue(master);
 
 // Mock the database module
 jest.mock('../shared/database', () => ({
@@ -37,7 +41,7 @@ describe('Encryption & Access Token Security Tests', () => {
             recordset: [{
                 key_id: TEST_KEY_ID,
                 key_name: 'plaid_access_token_v1',
-                key_value: TEST_KEY,
+                key_value: envelope.wrapKey(TEST_KEY, master, 'plaid_access_token_v1'),
                 is_active: true
             }],
             recordsets: [],
@@ -135,7 +139,7 @@ describe('Encryption & Access Token Security Tests', () => {
                 recordset: [{
                     key_id: 999,
                     key_name: 'wrong-key',
-                    key_value: wrongKey,
+                    key_value: envelope.wrapKey(wrongKey, master, 'wrong-key'),
                     is_active: true
                 }],
                 recordsets: [],
@@ -329,6 +333,9 @@ describe('Encryption & Access Token Security Tests', () => {
             // 3. Simulate retrieving from database
             const retrievedToken = mockItemRecord.access_token;
             const retrievedKeyId = mockItemRecord.access_token_key_id;
+
+            // Exercise a cold lookup by ID, as after a service restart.
+            clearKeyCache();
 
             // 4. Decrypt retrieved token
             const decryptedToken = await decrypt(retrievedToken, retrievedKeyId);

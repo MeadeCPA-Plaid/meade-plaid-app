@@ -1,3 +1,5 @@
+import { randomBytes } from 'crypto';
+import { wrapKey } from '../shared/key-envelope';
 import { Pool, types } from 'pg';
 import { closePool, executeQuery, executeScalar, getPool } from '../shared/database';
 
@@ -14,7 +16,7 @@ beforeEach(() => {
 afterEach(closePool);
 
 it('binds the binary value and id separately and returns the affected-row count', async () => {
-    const bytes = Buffer.alloc(32);
+    const bytes = wrapKey(randomBytes(32), randomBytes(32), 'test-key');
     query.mockResolvedValue({ rows: [{ key_id: 1 }], fields: [{ name: 'key_id' }], rowCount: 1 });
     const sql = 'UPDATE encryption_keys SET key_value = $1 WHERE key_id = $2 RETURNING key_id';
     expect(await executeQuery(sql, [bytes, 1])).toEqual({
