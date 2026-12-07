@@ -86,7 +86,7 @@ For a document, the browser requests `/api/upload-url`, uploads directly to Blob
 - **Bank connections and link history:** `items` stores Plaid Items, encrypted access tokens and key IDs, institution/status/error state, consent and transaction cursors, and transaction/investment/liability sync timestamps. `accounts` stores the accounts under each Item and their balances and reporting flags. `link_tokens` stores one row per hosted-link attempt, including its status, expiration, and the most recent session outcome. `link_sessions` stores the full history of individual session events tied to each token.
 - **Plaid financial data:** `transactions` stores transaction identity, dates, merchant and amount data, Plaid/manual categories, confidence and verification state, processing state, and archive fields. `securities`, `holdings`, and `investment_transactions` store investment reference data, positions, and activity. `liabilities_credit` plus `liabilities_credit_aprs`, `liabilities_student`, and `liabilities_mortgage` store the supported liability types and their tax/payment details.
 - **Documents and exports:** `documents` stores document UUIDs, client UUIDs, tax years, Blob paths, filenames, sizes, hashes, uploader identity, and upload timestamps. 
-- **Security and audit:** `encryption_keys` stores the keys used to encrypt Plaid access tokens; `webhook_log` records Plaid webhook payloads and processing state. Soft-archive/status fields are also used throughout the financial tables.
+- **Security and audit:** `encryption_keys` stores wrapped data keys for Plaid access tokens; `webhook_log` records Plaid webhook payloads and processing state. Soft-archive/status fields are also used throughout the financial tables.
 
 ## Security
 
@@ -97,7 +97,7 @@ The public frontend pages are `/bank/link-complete` and `/access-denied`. Two AP
 - `/api/ping` — a basic health check
 - `/api/plaid/webhook` — must stay open since Plaid, not a logged-in staff member, calls it. Instead of the staff principal check, this endpoint verifies Plaid's own signed JWT, confirms a SHA-256 hash of the request body matches what Plaid signed, and rejects anything older than a few minutes to prevent replay.
 
-Plaid access tokens are stored encrypted, with the encryption keys held in the `encryption_keys` table.
+Plaid access tokens are encrypted with data keys stored in `encryption_keys`. A separate file holds the master key that protects those data keys. See the [master key setup and recovery guide](docs/MASTER-KEY.md).
 
 ## Environments
 

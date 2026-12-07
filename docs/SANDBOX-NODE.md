@@ -4,7 +4,7 @@ The existing tunnel for `test.meadecpa.tax` reaches `127.0.0.1:8181`. The Node s
 
 ## Deploy after merge
 
-Run these commands as the checkout owner on the VM. The script builds as that user. It requests sudo only to publish the release and switch the two sandbox services.
+Before deploying, configure the required master key file using the [master key guide](MASTER-KEY.md). Run these commands as the checkout owner on the VM. The script builds as that user. It requests sudo only to publish the release and switch the two sandbox services.
 
 ```bash
 cd /home/tosh/projects/meade-app
