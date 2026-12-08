@@ -1,14 +1,12 @@
 # How the app archives and removes data
 
-Based on the code at the time of the Azure to VM migration. Describes **current behavior** only. Nothing here was changed. The port keeps this behavior unless the owner says otherwise.
-
 ## Short version
 
-- Staff have three things in the app that look like removal. Two touch the database: **Delete Client** and **remove bank connection**. The third (the X and Clear all in the upload list) only tidies the on-screen list.
+- **Delete Client**, **remove bank connection** and **Delete** on a saved document update database records. The X and Clear all in the upload list only tidy the screen.
 - None of them physically deletes rows. They set "archived" or "inactive" flags.
 - **Both Delete Client and remove bank connection tell Plaid to disconnect.** If Plaid cannot be told, the data is still archived and the user sees a warning.
 - `items.is_archived = 1` is the **one** meaning of "archived" for a bank connection, however it got archived.
-- There is no way in the app to delete a document, transaction, account or link. Those change only through Plaid syncs and webhooks.
+- There is no way in the app to delete a transaction, account or link. Those change only through Plaid syncs and webhooks.
 - The database blocks real deletes of a parent row that still has children. The only cascade is `liabilities_credit_aprs` to its parent `liabilities_credit` (see `database/schema/azure-sql-schema.md`).
 
 ## 1. Remove bank connection (the building block)
@@ -39,16 +37,16 @@ Frontend: `EditClientDialog.tsx` asks for confirmation (it says bank connections
 | Client | Archived |
 | Bank connections, accounts, transactions, holdings, investment transactions, liabilities | Archived or inactive (section 1) |
 | **Plaid connections** | **Disconnected. If any could not be, the response has a `warning` and the connection may need to be removed in the Plaid dashboard.** |
-| `documents` and the uploaded files | Not changed. The `documents` table has no archive column, so the document list returns nothing for an archived client; the files stay in storage. |
+| `documents` and the uploaded files | Archiving a client hides its documents from the list and blocks downloads. Each document keeps its own archive state and its file stays on disk. |
 | `link_tokens`, `link_sessions`, `webhook_log` | Not changed (audit trail) |
 
 After: the client disappears from lists, search, document upload, the document list and export.
 
-## 3. Upload list: X and Clear all
+## 3. Archive a saved document or clear the upload list
 
 `DocumentDropzone.tsx` (`removeLine`, `clearAll`) only edits the on-screen list. Nothing is deleted. A line shown as saved has already been stored and recorded.
 
-There is no endpoint to delete or replace a saved document. The only document deletion is server-side: an upload that is rejected (empty, too large, wrong type) has its file deleted from storage (`api/documents/index.ts`, `rejectAndDelete`).
+**Delete** beside a saved document asks for confirmation. The first successful archive records the staff email and time, hides the record from document lists and blocks future downloads. Repeating the request preserves the original archive details. The file stays on disk and in backups. The upload flow removes partial or rejected files when validation fails.
 
 ## 4. Things that happen without a click
 
@@ -67,8 +65,8 @@ Archive columns used by the syncs: `is_archived`, `archived_at`, `archive_reason
 
 ## 5. Not in the app
 
-- No delete or archive for documents, transactions, accounts, link tokens or holdings.
-- No restore or un-archive for a client or bank connection.
+- No delete or archive for transactions, accounts, link tokens or holdings.
+- No restore or un-archive button for a document, client or bank connection.
 - No permanent purge. Archived data stays, including uploaded files.
 - Editing a client, or categorizing and verifying a transaction, are edits, not deletions.
 

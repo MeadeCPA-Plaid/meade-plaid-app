@@ -1,6 +1,6 @@
 # Sandbox PostgreSQL
 
-The Node 18.19.1 sandbox uses a shared PostgreSQL connection pool. Document contents remain in Azure Blob Storage. The database holds their metadata, staff-entered client records and Plaid data, including the wrapped data keys.
+The Node 18.19.1 sandbox uses a shared PostgreSQL connection pool. Document contents live in the sandbox service’s private folder. The database holds their metadata, staff-entered client records and Plaid data, including the wrapped data keys.
 
 ## Set up and deploy
 
@@ -26,7 +26,7 @@ The Node 18.19.1 sandbox uses a shared PostgreSQL connection pool. Document cont
 
 ## Back up, restore and roll back
 
-Have the database administrator make an access-restricted custom-format backup with `pg_dump -Fc --file="$backup_path" "$PGDATABASE"`. Store it securely off the VM. The archive contains financial records and wrapped data keys. Keep the matching master-key backup separately. Uploaded files require their own Blob backup.
+Have the database administrator make an access-restricted custom-format backup with `pg_dump -Fc --file="$backup_path" "$PGDATABASE"`. Store it securely off the VM. The archive contains financial records and wrapped data keys. Keep the matching master-key backup separately. Back up the matching files folder during the same pause in writes. See [document backup and restore](DOCUMENT-STORAGE.md).
 
 For recovery, stop sandbox writes and restore into a separate empty sandbox database using the backup owner or an administrator. Run `pg_restore --exit-on-error --single-transaction --dbname="$restore_database" "$backup_path"`. Check ownership, the app login's privileges and the presence of the restored keys. Point the sandbox service's PGDATABASE setting at the restored database and restart the sandbox service. Keep the previous database available until verification is complete.
 
@@ -35,3 +35,5 @@ For an application rollback, restore the preceding release and service unit usin
 ## Schema review
 
 The legacy integration script expected a table named `quickbooks_tokens`. Neither the exported Azure catalog nor the PostgreSQL draft contains it. The script now checks the 17 catalog tables. The existing credit-liability APR foreign key is the sole delete cascade. The legacy one-off archive backfill used integer literals for a boolean column. Its quoted flag values work with both databases. A new empty sandbox needs no backfill.
+
+The sandbox `documents` table includes `is_archived boolean NOT NULL DEFAULT false`, `archived_at timestamptz` and `archived_by varchar(100)`. The last two fields are nullable. The existing sandbox already has these columns. The fresh-install schema includes them. The Azure catalog documents the historical Azure database.
