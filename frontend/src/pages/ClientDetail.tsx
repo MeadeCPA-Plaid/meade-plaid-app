@@ -103,7 +103,7 @@ import {
 import { SendLinkDialog } from '../Components/SendLinkDialog';
 import { EditClientDialog } from '../Components/EditClientDialog';
 import DocumentDropzone from '../Components/DocumentDropzone';
-import { getDocuments, DocumentRecord } from '../services/documents-api';
+import { archiveDocument, getDocuments, DocumentRecord } from '../services/documents-api';
 import { alsoInLabel } from '../services/upload-messages';
 import { downloadClientExport } from '../services/export-api';
 import { CategorySelector } from '../Components/CategorySelector';
@@ -811,6 +811,7 @@ export const ClientDetail: React.FC = () => {
     const [items, setItems] = useState<ItemWithAccounts[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [documentError, setDocumentError] = useState<string | null>(null);
     const [documents, setDocuments] = useState<DocumentRecord[]>([]);
     const [expandedItems, setExpandedItems] = useState<Set<number>>(new Set());
     const [expandedAccounts, setExpandedAccounts] = useState<Set<number>>(new Set());
@@ -1259,6 +1260,7 @@ export const ClientDetail: React.FC = () => {
                                 onUploadComplete={refreshDocuments}
                             />
 
+                            {documentError && <Alert severity="error">{documentError}</Alert>}
                             {documents.length > 0 && (
                                 <Stack spacing={1} sx={{ mt: 2 }}>
                                     {documents.map((doc) => (
@@ -1283,6 +1285,20 @@ export const ClientDetail: React.FC = () => {
                                                 )}
                                                 {doc.tax_year} · {new Date(doc.uploaded_at).toLocaleDateString()}
                                             </Typography>
+                                            <Button href={`/api/documents/${encodeURIComponent(doc.doc_id)}/download`} download>
+                                                Download
+                                            </Button>
+                                            <Button color="error" onClick={async () => {
+                                                if (!window.confirm(`Archive "${doc.filename}"? It will disappear from this list. The file stays on disk.`)) return;
+                                                setDocumentError(null);
+                                                try {
+                                                    await archiveDocument(doc.doc_id);
+                                                    setDocuments(current => current.filter(d => d.doc_id !== doc.doc_id));
+                                                    await refreshDocuments();
+                                                } catch (err) {
+                                                    setDocumentError(err instanceof Error ? err.message : 'Could not archive document');
+                                                }
+                                            }}>Delete</Button>
                                         </Box>
                                     ))}
                                 </Stack>
