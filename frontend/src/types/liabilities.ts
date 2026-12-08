@@ -11,7 +11,6 @@
 // ============================================================================
 
 export interface Apr {
-    apr_id: number;
     apr_percentage: number | null;
     apr_type: 'purchase_apr' | 'cash_apr' | 'balance_transfer_apr' | 'special' | string | null;
     balance_subject_to_apr: number | null;
@@ -19,7 +18,6 @@ export interface Apr {
 }
 
 export interface CreditLiability {
-    credit_liability_id: number;
     account_id: number;
     is_overdue: boolean;
     last_payment_amount: number | null;
@@ -67,7 +65,6 @@ export type RepaymentPlanType =
     | 'other';
 
 export interface StudentLiability {
-    student_liability_id: number;
     account_id: number;
     account_number: string | null;
     loan_name: string | null;
@@ -77,13 +74,9 @@ export interface StudentLiability {
     guarantor: string | null;
     interest_rate_percentage: number | null;
     loan_status_type: LoanStatusType | null;
-    loan_status_end_date: string | null;
     repayment_plan_type: RepaymentPlanType | null;
-    repayment_plan_description: string | null;
     outstanding_interest_amount: number | null;
     is_overdue: boolean;
-    last_payment_amount: number | null;
-    last_payment_date: string | null;
     minimum_payment_amount: number | null;
     next_payment_due_date: string | null;
     ytd_interest_paid: number | null;
@@ -98,7 +91,6 @@ export interface StudentLiability {
 // ============================================================================
 
 export interface MortgageLiability {
-    mortgage_liability_id: number;
     account_id: number;
     account_number: string | null;
     loan_type_description: string | null;  // conventional, FHA, VA, etc.

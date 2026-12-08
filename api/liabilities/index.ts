@@ -100,11 +100,6 @@ interface MortgageLiability {
     current_balance?: number;
 }
 
-interface LiabilitiesResponse {
-    credit: CreditLiability[];
-    student: StudentLiability[];
-    mortgage: MortgageLiability[];
-}
 
 // ============================================================================
 // CORS
@@ -145,12 +140,6 @@ const httpTrigger: AzureFunction = async function (
             return;
         }
 
-        const response: LiabilitiesResponse = {
-            credit: [],
-            student: [],
-            mortgage: [],
-        };
-
         // Build WHERE clause based on params
         let whereClause = '';
         const params: unknown[] = [];
@@ -167,17 +156,17 @@ const httpTrigger: AzureFunction = async function (
         }
 
         // Fetch Credit Card liabilities
-        response.credit = await getCreditLiabilities(whereClause, params);
+        const credit = await getCreditLiabilities(whereClause, params);
 
         // Fetch Student Loan liabilities
-        response.student = await getStudentLiabilities(whereClause, params);
+        const student = await getStudentLiabilities(whereClause, params);
 
         // Fetch Mortgage liabilities
-        response.mortgage = await getMortgageLiabilities(whereClause, params);
+        const mortgage = await getMortgageLiabilities(whereClause, params);
 
         context.res = {
             status: 200,
-            body: response,
+            body: { credit, student, mortgage },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
 
@@ -190,7 +179,7 @@ const httpTrigger: AzureFunction = async function (
 // Query Functions
 // ============================================================================
 
-async function getCreditLiabilities(whereClause: string, params: unknown[]): Promise<CreditLiability[]> {
+async function getCreditLiabilities(whereClause: string, params: unknown[]) {
     const result = await executeQuery<CreditLiability>(
         `SELECT 
             lc.credit_liability_id, lc.account_id,
@@ -201,7 +190,7 @@ async function getCreditLiabilities(whereClause: string, params: unknown[]): Pro
         FROM liabilities_credit lc
         JOIN accounts a ON lc.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lc.is_archived = false AND a.is_active = true AND ${whereClause}
+        WHERE lc.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
         ORDER BY lc.credit_liability_id`,
         params
     );
@@ -216,10 +205,27 @@ async function getCreditLiabilities(whereClause: string, params: unknown[]): Pro
         credit.aprs = aprs.recordset;
     }
 
-    return result.recordset;
+    return result.recordset.map(row => ({
+        account_id: row.account_id,
+        account_name: row.account_name,
+        is_overdue: row.is_overdue,
+        current_balance: row.current_balance,
+        minimum_payment_amount: row.minimum_payment_amount,
+        next_payment_due_date: row.next_payment_due_date,
+        last_payment_amount: row.last_payment_amount,
+        last_payment_date: row.last_payment_date,
+        last_statement_balance: row.last_statement_balance,
+        last_statement_issue_date: row.last_statement_issue_date,
+        aprs: row.aprs.map(apr => ({
+            apr_percentage: apr.apr_percentage,
+            apr_type: apr.apr_type,
+            balance_subject_to_apr: apr.balance_subject_to_apr,
+            interest_charge_amount: apr.interest_charge_amount,
+        })),
+    }));
 }
 
-async function getStudentLiabilities(whereClause: string, params: unknown[]): Promise<StudentLiability[]> {
+async function getStudentLiabilities(whereClause: string, params: unknown[]) {
     const result = await executeQuery<StudentLiability>(
         `SELECT 
             ls.student_liability_id, ls.account_id,
@@ -236,15 +242,34 @@ async function getStudentLiabilities(whereClause: string, params: unknown[]): Pr
         FROM liabilities_student ls
         JOIN accounts a ON ls.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE ls.is_archived = false AND a.is_active = true AND ${whereClause}
+        WHERE ls.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
         ORDER BY ls.student_liability_id`,
         params
     );
 
-    return result.recordset;
+    return result.recordset.map(row => ({
+        account_id: row.account_id,
+        loan_name: row.loan_name,
+        account_name: row.account_name,
+        is_overdue: row.is_overdue,
+        account_number: row.account_number,
+        current_balance: row.current_balance,
+        interest_rate_percentage: row.interest_rate_percentage,
+        next_payment_due_date: row.next_payment_due_date,
+        minimum_payment_amount: row.minimum_payment_amount,
+        loan_status_type: row.loan_status_type,
+        repayment_plan_type: row.repayment_plan_type,
+        outstanding_interest_amount: row.outstanding_interest_amount,
+        expected_payoff_date: row.expected_payoff_date,
+        ytd_interest_paid: row.ytd_interest_paid,
+        ytd_principal_paid: row.ytd_principal_paid,
+        origination_date: row.origination_date,
+        origination_principal_amount: row.origination_principal_amount,
+        guarantor: row.guarantor,
+    }));
 }
 
-async function getMortgageLiabilities(whereClause: string, params: unknown[]): Promise<MortgageLiability[]> {
+async function getMortgageLiabilities(whereClause: string, params: unknown[]) {
     const result = await executeQuery<MortgageLiability>(
         `SELECT 
             lm.mortgage_liability_id, lm.account_id,
@@ -262,12 +287,39 @@ async function getMortgageLiabilities(whereClause: string, params: unknown[]): P
         FROM liabilities_mortgage lm
         JOIN accounts a ON lm.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lm.is_archived = false AND a.is_active = true AND ${whereClause}
+        WHERE lm.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
         ORDER BY lm.mortgage_liability_id`,
         params
     );
 
-    return result.recordset;
+    return result.recordset.map(row => ({
+        account_id: row.account_id,
+        past_due_amount: row.past_due_amount,
+        current_late_fee: row.current_late_fee,
+        account_name: row.account_name,
+        loan_type_description: row.loan_type_description,
+        account_number: row.account_number,
+        current_balance: row.current_balance,
+        next_monthly_payment: row.next_monthly_payment,
+        next_payment_due_date: row.next_payment_due_date,
+        interest_rate_percentage: row.interest_rate_percentage,
+        interest_rate_type: row.interest_rate_type,
+        loan_term: row.loan_term,
+        maturity_date: row.maturity_date,
+        escrow_balance: row.escrow_balance,
+        last_payment_amount: row.last_payment_amount,
+        last_payment_date: row.last_payment_date,
+        origination_principal_amount: row.origination_principal_amount,
+        origination_date: row.origination_date,
+        has_pmi: row.has_pmi,
+        has_prepayment_penalty: row.has_prepayment_penalty,
+        ytd_interest_paid: row.ytd_interest_paid,
+        ytd_principal_paid: row.ytd_principal_paid,
+        property_address_street: row.property_address_street,
+        property_address_city: row.property_address_city,
+        property_address_region: row.property_address_region,
+        property_address_postal_code: row.property_address_postal_code,
+    }));
 }
 
 export default httpTrigger;

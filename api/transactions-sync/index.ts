@@ -16,7 +16,7 @@ import {
     syncTransactionsForItem, 
     getItemsWithPendingSyncUpdates,
     refreshTransactions,
-    TransactionSyncResult 
+    TransactionSyncResult
 } from '../shared/transaction-sync-service';
 import { requireAuth } from '../shared/auth';
 import { serverError, allowOriginHeader } from '../shared/http';
@@ -88,7 +88,10 @@ async function handleSingleItemSync(
 
     context.res = {
         status: result.success ? 200 : 400,
-        body: {
+        body: result.success ? {
+            success: true,
+            transactions: { added: result.added, modified: result.modified, removed: result.removed },
+        } : {
             success: result.success,
             item_id: result.itemId,
             plaid_item_id: result.plaidItemId,
@@ -136,12 +139,7 @@ async function handleBulkSync(
     if (items.length === 0) {
         context.res = {
             status: 200,
-            body: {
-                success: true,
-                message: 'No items with pending sync updates',
-                synced: 0,
-                results: [],
-            },
+            body: {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
         return;
@@ -164,7 +162,7 @@ async function handleBulkSync(
 
     context.res = {
         status: 200,
-        body: {
+        body: successCount === results.length ? {} : {
             success: successCount === results.length,
             synced: successCount,
             failed: results.length - successCount,
@@ -214,12 +212,10 @@ async function handleRefresh(
 
     context.res = {
         status: result.success ? 200 : 400,
-        body: {
+        body: result.success ? {} : {
             success: result.success,
             item_id: itemId,
-            message: result.success 
-                ? 'Refresh requested. Sync will be available shortly via webhook.'
-                : result.error,
+            message: result.error,
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

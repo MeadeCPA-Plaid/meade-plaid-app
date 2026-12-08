@@ -177,7 +177,7 @@ const httpTrigger: AzureFunction = async function (
             FROM holdings h
             JOIN securities s ON h.security_id = s.security_id
             JOIN accounts a ON h.account_id = a.account_id
-            ${itemId || clientId ? 'JOIN items i ON a.item_id = i.item_id' : ''}
+            JOIN items i ON a.item_id = i.item_id AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived'
             ${whereClause}
             ORDER BY h.institution_value DESC
         `;
@@ -226,7 +226,7 @@ const httpTrigger: AzureFunction = async function (
             FROM investment_transactions t
             JOIN accounts a ON t.account_id = a.account_id
             LEFT JOIN securities s ON t.security_id = s.security_id
-            ${itemId || clientId ? 'JOIN items i ON a.item_id = i.item_id' : ''}
+            JOIN items i ON a.item_id = i.item_id AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived'
             ${txnWhereClause}
             ORDER BY t.transaction_date DESC, t.investment_transaction_id DESC
             LIMIT 25
@@ -238,13 +238,15 @@ const httpTrigger: AzureFunction = async function (
         const holdings = holdingsResult.recordset.map(h => {
             // Parse JSON columns
             let optionContract = null;
-            let fixedIncome = null;
             try {
                 if (h.option_contract) {
-                    optionContract = JSON.parse(h.option_contract);
-                }
-                if (h.fixed_income) {
-                    fixedIncome = JSON.parse(h.fixed_income);
+                    const option = JSON.parse(h.option_contract);
+                    if (option) optionContract = {
+                        underlying_ticker: option.underlying_ticker,
+                        contract_type: option.contract_type,
+                        strike_price: option.strike_price,
+                        expiration_date: option.expiration_date,
+                    };
                 }
             } catch (e) {
                 // Invalid JSON, leave as null
@@ -256,39 +258,27 @@ const httpTrigger: AzureFunction = async function (
                 quantity: h.quantity,
                 institution_price: h.institution_price,
                 institution_price_as_of: h.institution_price_as_of,
-                institution_price_datetime: h.institution_price_datetime,
                 institution_value: h.institution_value,
                 cost_basis: h.cost_basis,
-                iso_currency_code: h.iso_currency_code,
-                unofficial_currency_code: h.unofficial_currency_code,
                 vested_quantity: h.vested_quantity,
                 vested_value: h.vested_value,
                 // Embedded security
                 security: {
-                    security_id: h.security_id,
-                    plaid_security_id: h.plaid_security_id,
                     ticker_symbol: h.ticker_symbol,
                     name: h.security_name,
                     type: h.security_type,
-                    subtype: h.security_subtype,
                     is_cash_equivalent: h.is_cash_equivalent,
                     close_price: h.close_price,
                     close_price_as_of: h.close_price_as_of,
                     sector: h.sector,
                     industry: h.industry,
                     option_contract: optionContract,
-                    fixed_income: fixedIncome,
                 },
-                // Account info
-                account_name: h.account_name,
-                account_balance: h.current_balance,
             };
         });
-
         const transactions = transactionsResult.recordset.map(t => ({
             investment_transaction_id: t.investment_transaction_id,
             account_id: t.account_id,
-            plaid_investment_transaction_id: t.plaid_investment_transaction_id,
             transaction_date: t.transaction_date,
             name: t.name,
             transaction_type: t.transaction_type,
@@ -297,37 +287,22 @@ const httpTrigger: AzureFunction = async function (
             price: t.price,
             quantity: t.quantity,
             fees: t.fees,
-            cancel_transaction_id: t.cancel_transaction_id,
-            iso_currency_code: t.iso_currency_code,
-            unofficial_currency_code: t.unofficial_currency_code,
-            // Security info (if available)
             security: t.security_id ? {
-                security_id: t.security_id,
                 ticker_symbol: t.ticker_symbol,
                 name: t.security_name,
                 type: t.security_type,
             } : null,
-            // Account info
-            account_name: t.account_name,
         }));
-
         context.res = {
             status: 200,
             body: {
                 holdings,
                 transactions,
-                summary: {
-                    total_holdings: holdings.length,
-                    total_transactions: transactions.length,
-                    total_value: holdings.reduce((sum, h) => sum + (h.institution_value || 0), 0),
-                },
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
-
     } catch (err) {
         serverError(context, 'Investments endpoint error', err, corsHeaders);
     }
 };
-
 export default httpTrigger;

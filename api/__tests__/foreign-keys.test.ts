@@ -80,6 +80,7 @@ function createMockRequest(options: {
 describe('Database Foreign Key & Relationship Integrity Tests', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockExecuteQuery.mockReset();
         mockExecuteQuery.mockResolvedValue({
             recordset: [],
             recordsets: [],
@@ -238,7 +239,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
     });
 
     describe('2.2 Items → Accounts Relationship', () => {
-        it('should return only active accounts for an item', async () => {
+        it('should return no account data from the unused item detail route', async () => {
             const context = createMockContext();
             const req = createMockRequest({ 
                 method: 'GET', 
@@ -294,12 +295,11 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             await itemsHandler(context, req as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.accounts).toHaveLength(2);
-            expect(context.res?.body.accounts[0].is_active).toBe(true);
-            expect(context.res?.body.accounts[1].is_active).toBe(true);
+            expect(context.res?.body).toEqual({});
+            expect(mockExecuteQuery).toHaveBeenCalledTimes(1);
         });
 
-        it('should verify item_id foreign key is enforced in accounts query', async () => {
+        it('should check the requested active item by ID', async () => {
             const context = createMockContext();
             const req = createMockRequest({ 
                 method: 'GET', 
@@ -330,9 +330,9 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             await itemsHandler(context, req as any);
 
             // Verify query includes WHERE item_id = $1
-            const accountsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(accountsQuery).toContain('WHERE item_id = $1');
-            expect(mockExecuteQuery.mock.calls[1][1]).toEqual([20]);
+            const itemQuery = mockExecuteQuery.mock.calls[0][0] as string;
+            expect(itemQuery).toContain('WHERE item_id = $1 AND is_archived = false');
+            expect(mockExecuteQuery.mock.calls[0][1]).toEqual([20]);
         });
 
         it('should return accounts grouped by item_id correctly', async () => {

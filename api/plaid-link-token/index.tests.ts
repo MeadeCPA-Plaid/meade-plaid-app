@@ -150,9 +150,7 @@ describe('Create Link Token Endpoint', () => {
 
             expect(context.res?.status).toBe(200);
             expect(context.res?.body.hostedLinkUrl).toBe('https://secure.plaid.com/hl/abc123');
-            expect(context.res?.body.linkToken).toBe('link-sandbox-abc123');
-            expect(context.res?.body.clientName).toBe('Aya Troyer');
-            expect(context.res?.body.isUpdateMode).toBe(false);
+            expect(Object.keys(context.res?.body).sort()).toEqual(['expiresAt', 'hostedLinkUrl']);
 
             // Verify Plaid was called with correct params
             expect(mockCreateLinkToken).toHaveBeenCalledWith({
@@ -261,7 +259,7 @@ describe('Create Link Token Endpoint', () => {
             await httpTrigger(context, req as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.isUpdateMode).toBe(true);
+            expect(Object.keys(context.res?.body).sort()).toEqual(['expiresAt', 'hostedLinkUrl']);
 
             // Verify Plaid was called with access token
             expect(mockCreateLinkToken).toHaveBeenCalledWith({

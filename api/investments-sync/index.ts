@@ -128,13 +128,7 @@ const httpTrigger: AzureFunction = async function (
 
         context.res = {
             status: 200,
-            body: {
-                success: true,
-                item_id: itemId,
-                holdings: result.holdings,
-                securities: result.securities,
-                transactions: result.transactions,
-            },
+            body: {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
 

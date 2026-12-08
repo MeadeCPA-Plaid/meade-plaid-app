@@ -99,7 +99,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
         // All bank connections for this client
         const itemsResult = await executeQuery<ItemRow>(
             `SELECT item_id, institution_name, institution_id, status
-             FROM items WHERE client_id = $1`,
+             FROM items WHERE client_id = $1 AND is_archived = false AND status IS DISTINCT FROM 'archived'`,
             [clientId]
         );
 
@@ -134,7 +134,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             const accountsResult = await executeQuery(
                 `SELECT account_id, account_name, official_name, account_type, account_subtype, mask,
                         current_balance, available_balance, credit_limit, is_active
-                 FROM accounts WHERE item_id = $1`,
+                 FROM accounts WHERE item_id = $1 AND is_active = true`,
                 [item.item_id]
             );
             const accountIds = accountsResult.recordset.map((a: any) => a.account_id);
@@ -163,7 +163,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                         t.amount, t.iso_currency_code, t.pending, t.final_category, t.manual_primary_category
                  FROM transactions t
                  JOIN accounts a ON t.account_id = a.account_id
-                 WHERE a.item_id = $1 AND t.is_removed = false AND t.is_archived = false
+                 WHERE a.item_id = $1 AND a.is_active = true AND t.is_removed = false AND t.is_archived = false
                  ORDER BY t.transaction_date DESC`,
                 [item.item_id]
             );
@@ -190,7 +190,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                 `SELECT l.credit_liability_id, l.account_id, a.account_name, l.is_overdue, l.last_payment_amount, l.last_payment_date,
                         l.last_statement_balance, l.last_statement_issue_date, l.minimum_payment_amount, l.next_payment_due_date
                  FROM liabilities_credit l JOIN accounts a ON l.account_id = a.account_id
-                 WHERE a.item_id = $1 AND l.is_archived = false`,
+                 WHERE a.item_id = $1 AND a.is_active = true AND l.is_archived = false`,
                 [item.item_id]
             );
             if (creditResult.recordset.length > 0) {
@@ -218,7 +218,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                  FROM liabilities_credit_aprs ca
                  JOIN liabilities_credit l ON ca.credit_liability_id = l.credit_liability_id
                  JOIN accounts a ON l.account_id = a.account_id
-                 WHERE a.item_id = $1 AND l.is_archived = false`,
+                 WHERE a.item_id = $1 AND a.is_active = true AND l.is_archived = false`,
                 [item.item_id]
             );
             if (creditAprsResult.recordset.length > 0) {
@@ -241,7 +241,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                         l.last_statement_balance, l.last_statement_issue_date,
                         l.is_overdue, l.last_payment_amount, l.last_payment_date, l.next_payment_due_date
                  FROM liabilities_student l JOIN accounts a ON l.account_id = a.account_id
-                 WHERE a.item_id = $1 AND l.is_archived = false`,
+                 WHERE a.item_id = $1 AND a.is_active = true AND l.is_archived = false`,
                 [item.item_id]
             );
             if (studentResult.recordset.length > 0) {
@@ -272,7 +272,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                         l.interest_rate_type, l.escrow_balance, l.last_statement_balance, l.past_due_amount,
                         l.last_payment_amount, l.last_payment_date, l.next_monthly_payment, l.next_payment_due_date
                  FROM liabilities_mortgage l JOIN accounts a ON l.account_id = a.account_id
-                 WHERE a.item_id = $1 AND l.is_archived = false`,
+                 WHERE a.item_id = $1 AND a.is_active = true AND l.is_archived = false`,
                 [item.item_id]
             );
             if (mortgageResult.recordset.length > 0) {
@@ -305,7 +305,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                  FROM holdings h
                  JOIN accounts a ON h.account_id = a.account_id
                  LEFT JOIN securities s ON h.security_id = s.security_id
-                 WHERE a.item_id = $1 AND h.is_archived = false`,
+                 WHERE a.item_id = $1 AND a.is_active = true AND h.is_archived = false`,
                 [item.item_id]
             );
             if (holdingsResult.recordset.length > 0) {
@@ -334,7 +334,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                  FROM investment_transactions it
                  JOIN accounts a ON it.account_id = a.account_id
                  LEFT JOIN securities s ON it.security_id = s.security_id
-                 WHERE a.item_id = $1 AND it.is_archived = false
+                 WHERE a.item_id = $1 AND a.is_active = true AND it.is_archived = false
                  ORDER BY it.transaction_date DESC`,
                 [item.item_id]
             );

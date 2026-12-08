@@ -17,69 +17,6 @@ import { requireAuth } from '../shared/auth';
 import { serverError, allowOriginHeader } from '../shared/http';
 
 /**
- * Item record from database
- */
-interface ItemRecord {
-    item_id: number;
-    client_id: number;
-    plaid_item_id: string;
-    access_token: Buffer;
-    access_token_key_id: number;
-    institution_id: string | null;
-    institution_name: string | null;
-    status: string;
-    last_error_code: string | null;
-    last_error_message: string | null;
-    consent_expiration_time: string | null;
-    has_sync_updates: boolean;
-    transactions_cursor: string | null;
-    transactions_last_successful_update: string | null;
-    created_at: string;
-    updated_at: string;
-    is_archived: boolean;
-}
-
-/**
- * Account record from database
- */
-interface AccountRecord {
-    account_id: number;
-    item_id: number;
-    plaid_account_id: string;
-    account_name: string | null;
-    official_name: string | null;
-    account_type: string;
-    account_subtype: string | null;
-    current_balance: number | null;
-    available_balance: number | null;
-    credit_limit: number | null;
-    is_active: boolean;
-    last_updated_datetime: string | null;
-}
-
-/**
- * Item with nested accounts for response
- */
-interface ItemWithAccounts {
-    item_id: number;
-    client_id: number;
-    plaid_item_id: string;
-    institution_id: string | null;
-    institution_name: string | null;
-    status: string;
-    last_error_code: string | null;
-    last_error_message: string | null;
-    consent_expiration_time: string | null;
-    has_sync_updates: boolean;
-    transactions_cursor: string | null;
-    transactions_last_successful_update: string | null;
-    created_at: string;
-    updated_at: string;
-    is_archived: boolean;
-    accounts: AccountRecord[];
-}
-
-/**
  * CORS headers for all responses
  */
 const corsHeaders = {
@@ -160,25 +97,9 @@ async function getItem(context: Context, itemId: number): Promise<void> {
     context.log(`Getting item: ${itemId}`);
 
     // Fetch item (excluding access_token for security, only non-archived)
-    const itemResult = await executeQuery<Omit<ItemRecord, 'access_token' | 'access_token_key_id'>>(
-        `SELECT 
-            item_id,
-            client_id,
-            plaid_item_id,
-            institution_id,
-            institution_name,
-            is_oauth,
-            status,
-            last_error_code,
-            last_error_message,
-            consent_expiration_time,
-            has_sync_updates,
-            transactions_cursor,
-            transactions_last_successful_update,
-            created_at,
-            updated_at
-        FROM items
-        WHERE item_id = $1 AND is_archived = false`,
+    const itemResult = await executeQuery<{ item_id: number }>(
+        `SELECT item_id FROM items
+        WHERE item_id = $1 AND is_archived = false AND status IS DISTINCT FROM 'archived'`,
         [itemId]
     );
 
@@ -191,37 +112,9 @@ async function getItem(context: Context, itemId: number): Promise<void> {
         return;
     }
 
-    const item = itemResult.recordset[0];
-
-    // Fetch accounts for this item (only active)
-    const accountsResult = await executeQuery<AccountRecord>(
-        `SELECT 
-            account_id,
-            item_id,
-            plaid_account_id,
-            account_name,
-            official_name,
-            account_type,
-            account_subtype,
-            current_balance,
-            available_balance,
-            credit_limit,
-            is_active,
-            last_updated_datetime
-        FROM accounts
-        WHERE item_id = $1 AND is_active = true
-        ORDER BY account_type, account_name NULLS FIRST`,
-        [itemId]
-    );
-
-    const response: ItemWithAccounts = {
-        ...item,
-        accounts: accountsResult.recordset,
-    };
-
     context.res = {
         status: 200,
-        body: response,
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -267,18 +160,8 @@ async function deleteItem(
     context.res = {
         status: 200,
         body: {
-            message: 'Item and all related data deleted successfully',
-            item_id: itemId,
-            plaid_item_id: result.plaidItemId,
-            institution_name: result.institutionName,
-            plaid_removal: result.plaidRemoval,
             warning: plaidWarning(plaidFailed ? 1 : 0),
-            deleted: {
-                transactions: result.transactions,
-                accounts: result.accounts,
-                webhook_logs: 0,
-                removed_from_plaid: result.plaidRemoval === 'removed',
-            },
+
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

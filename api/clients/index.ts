@@ -186,18 +186,12 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
     let query = `
         SELECT 
             c.client_id,
-            c.client_uuid,
             c.first_name,
             c.last_name,
             c.business_name,
             c.email,
             c.phone_number,
             c.account_type,
-            c.fiscal_year_start_date,
-            c.state,
-            c.sync_status,
-            c.last_synced,
-            c.created_at,
             COALESCE(item_counts.item_count, 0) AS item_count,
             COALESCE(item_counts.items_needing_attention, 0) AS items_needing_attention
         FROM clients c
@@ -211,7 +205,7 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
                     THEN 1 ELSE 0 
                 END)::integer AS items_needing_attention
             FROM items
-            WHERE is_archived = false
+            WHERE is_archived = false AND status IS DISTINCT FROM 'archived'
             GROUP BY client_id
         ) item_counts ON item_counts.client_id = c.client_id
         ${whereClause}
@@ -235,13 +229,17 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
     context.res = {
         status: 200,
         body: { 
-            clients: result.recordset,
-            count: result.recordset.length,
-            filters: {
-                search: search || null,
-                status: status || null,
-                hasIssues: hasIssues || null,
-            },
+            clients: result.recordset.map(client => ({
+                client_id: client.client_id,
+                first_name: client.first_name,
+                last_name: client.last_name,
+                business_name: client.business_name,
+                email: client.email,
+                phone_number: client.phone_number,
+                account_type: client.account_type,
+                item_count: client.item_count,
+                items_needing_attention: client.items_needing_attention,
+            })),
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
@@ -267,17 +265,7 @@ async function getClient(context: Context, clientId: number): Promise<void> {
             phone_number,
             account_type,
             fiscal_year_start_date,
-            state,
-            federal_effective_tax_rate,
-            state_effective_tax_rate,
-            self_employment_tax_rate,
-            blended_effective_tax_rate,
-            target_tax_savings_percent,
-            income_type,
-            sync_status,
-            last_synced,
-            created_at,
-            updated_at
+            state
         FROM clients
         WHERE client_id = $1 AND is_archived = false`,
         [clientId]
@@ -292,9 +280,21 @@ async function getClient(context: Context, clientId: number): Promise<void> {
         return;
     }
 
+    const client = result.recordset[0];
     context.res = {
         status: 200,
-        body: result.recordset[0],
+        body: {
+            client_id: client.client_id,
+            client_uuid: client.client_uuid,
+            first_name: client.first_name,
+            last_name: client.last_name,
+            business_name: client.business_name,
+            email: client.email,
+            phone_number: client.phone_number,
+            account_type: client.account_type,
+            fiscal_year_start_date: client.fiscal_year_start_date,
+            state: client.state,
+        },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -384,8 +384,6 @@ async function createClient(context: Context, body: any): Promise<void> {
         status: 201,
         body: {
             client_id: newClientId,
-            client_uuid: newClientUuid,
-            message: 'Client created successfully',
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
@@ -497,10 +495,7 @@ async function updateClient(
 
     context.res = {
         status: 200,
-        body: { 
-            message: 'Client updated successfully',
-            client_id: clientId,
-        },
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -541,7 +536,6 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
         return;
     }
 
-    const client = existingResult.recordset[0];
     context.log(`Archiving client ID ${clientId}`);
 
     const itemsResult = await executeQuery<{ item_id: number }>(
@@ -549,14 +543,7 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
         [clientId]
     );
 
-    const deleteCounts = {
-        transactions: 0,
-        accounts: 0,
-        items: 0,
-        link_tokens: 0,
-        webhook_logs: 0,
-    };
-    const plaid = { requested: 0, removed: 0, failed: 0 };
+    let failed = 0;
 
     // One connection at a time, so one failure does not stop the others.
     for (const row of itemsResult.recordset) {
@@ -565,12 +552,7 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
             reason: 'client_archived',
         });
         if (!result.found) continue;
-        deleteCounts.items += 1;
-        deleteCounts.accounts += result.accounts;
-        deleteCounts.transactions += result.transactions;
-        plaid.requested += 1;
-        if (result.plaidRemoval === 'removed') plaid.removed += 1;
-        else plaid.failed += 1;
+        if (result.plaidRemoval !== 'removed') failed++;
     }
 
     // The client is archived last, so a failure above can be retried.
@@ -584,12 +566,7 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
     context.res = {
         status: 200,
         body: {
-            message: 'Client and all related data deleted successfully',
-            client_id: clientId,
-            client_name: `${client.first_name} ${client.last_name}`,
-            deleted: deleteCounts,
-            plaid_removal: plaid,
-            warning: plaidWarning(plaid.failed),
+            warning: plaidWarning(failed),
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

@@ -1428,11 +1428,7 @@ const httpTrigger: AzureFunction = async function (
         if (!isNew) {
             context.res = {
                 status: 200,
-                body: { 
-                    status: 'duplicate',
-                    message: 'Webhook already processed',
-                    webhook_id: webhookId,
-                },
+                body: {},
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
             return;
@@ -1500,12 +1496,12 @@ const httpTrigger: AzureFunction = async function (
 
         context.res = {
             status: 200,
-            body: {
-                status: processingError ? 'error' : 'success',
-                message: processingError || 'Webhook processed',
+            body: processingError ? {
+                status: 'error',
+                message: processingError,
                 webhook_id: webhookId,
                 log_id: logId,
-            },
+            } : {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
 

@@ -1237,7 +1237,7 @@ export const ClientDetail: React.FC = () => {
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                     <AccountBalance sx={{ color: 'text.secondary', fontSize: 20 }} />
                                     <Typography variant="body2">
-                                        <strong>Connected Banks:</strong> {items.filter((i) => !i.is_archived).length}
+                                        <strong>Connected Banks:</strong> {items.length}
                                     </Typography>
                                 </Box>
                             </Stack>
@@ -1319,7 +1319,7 @@ export const ClientDetail: React.FC = () => {
                         Connected Banks
                     </Typography>
 
-                    {items.filter((i) => !i.is_archived).length === 0 ? (
+                    {items.length === 0 ? (
                         <Paper
                             variant="outlined"
                             sx={{ p: 4, textAlign: 'center', bgcolor: 'grey.50' }}
@@ -1342,7 +1342,6 @@ export const ClientDetail: React.FC = () => {
                     ) : (
                         <Stack spacing={2}>
                             {items
-                                .filter((item) => !item.is_archived)
                                 .map((item) => (
                                 <Card
                                     key={item.item_id}
@@ -1369,8 +1368,8 @@ export const ClientDetail: React.FC = () => {
                                                 {item.institution_name || 'Unknown Bank'}
                                             </Typography>
                                             <Typography variant="body2" color="text.secondary">
-                                                {item.accounts.filter((a) => a.is_active).length} account
-                                                {item.accounts.filter((a) => a.is_active).length !== 1 ? 's' : ''} • Connected{' '}
+                                                {item.accounts.length} account
+                                                {item.accounts.length !== 1 ? 's' : ''} • Connected{' '}
                                                 {formatRelativeTime(item.created_at)}
                                             </Typography>
                                         </Box>
@@ -1441,7 +1440,6 @@ export const ClientDetail: React.FC = () => {
                                                     </TableHead>
                                                     <TableBody>
                                                         {item.accounts
-                                                            .filter((account) => account.is_active)
                                                             .map((account) => (
                                                             <React.Fragment key={account.account_id}>
                                                                 <TableRow
@@ -1508,7 +1506,6 @@ export const ClientDetail: React.FC = () => {
                                                                 <Typography variant="body2" fontWeight={600}>
                                                                     {formatCurrency(
                                                                         item.accounts
-                                                                            .filter((a) => a.is_active)
                                                                             .reduce(
                                                                             (sum, a) => sum + (a.current_balance || 0),
                                                                             0

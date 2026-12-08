@@ -21,7 +21,7 @@ In order:
 5. `holdings` and `investment_transactions`: archived (`archive_reason`).
 6. `liabilities_credit`, `liabilities_student`, `liabilities_mortgage`: archived.
 
-The response has `plaid_removal` (`removed`, `failed`, `no_token`) and, when Plaid could not be told, a `warning`. The screen shows the warning in a pop-up.
+When Plaid could not be told, the response includes a `warning` that the screen shows in a pop-up.
 
 Not changed: `webhook_log`, `items.status`, link tokens.
 
