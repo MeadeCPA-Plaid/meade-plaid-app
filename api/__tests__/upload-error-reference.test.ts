@@ -13,7 +13,7 @@ jest.mock('../shared/database', () => ({
 }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(),
+    generateUploadUrl: jest.fn(),
     verifyBlobExists: jest.fn(),
     readBlobHead: jest.fn(),
     computeBlobSha256: jest.fn(),

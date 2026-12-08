@@ -4,7 +4,7 @@ The existing tunnel for `test.meadecpa.tax` reaches `127.0.0.1:8181`. The Node s
 
 ## Deploy after merge
 
-Before deploying, configure the required master key file using the [master key guide](MASTER-KEY.md). Run these commands as the checkout owner on the VM. The script builds as that user. It requests sudo only to publish the release and switch the two sandbox services.
+Before deploying, configure [document storage and its signing key](DOCUMENT-STORAGE.md) and the required master key file using the [master key guide](MASTER-KEY.md). Run these commands as the checkout owner on the VM. The script builds as that user. It requests sudo only to publish the release and switch the two sandbox services.
 
 ```bash
 cd /home/tosh/projects/meade-app
@@ -28,7 +28,7 @@ Before deployment, add both settings to the sandbox service's environment file a
 | `CF_ACCESS_TEAM_DOMAIN` | The Cloudflare Zero Trust team hostname alone, without a scheme or path. The API uses this host to verify the token issuer and fetch signing keys over HTTPS. |
 | `CF_ACCESS_AUD` | The application audience (AUD) tag from the sandbox Access application's settings. It identifies the application the token must be issued for. |
 
-Missing settings cause protected API calls to return 401. The service needs outbound HTTPS access to the team hostname. The handlers continue to use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and existing Azure Blob and Plaid settings.
+Missing settings cause protected API calls to return 401. The service needs outbound HTTPS access to the team hostname. The handlers continue to use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and the document storage and existing Plaid settings.
 
 In the Cloudflare dashboard, confirm the staff Access application covers `test.meadecpa.tax` with its existing Entra policy. Keep anonymous access scoped to `/api/ping`, `/api/plaid/webhook`, `/bank/link-complete`, `/access-denied` and the built frontend assets those pages load under `/static/`. Keep the existing tunnel destination. Plaid still verifies the webhook signature in the app. To add staff, grant the person access through the Entra group or policy used by the sandbox Access application. The app takes their identity from the verified token.
 

@@ -9,7 +9,7 @@ jest.mock('../shared/auth', () => ({
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(),
+    generateUploadUrl: jest.fn(),
     verifyBlobExists: jest.fn(),
     readBlobHead: jest.fn(),
     computeBlobSha256: jest.fn(),
@@ -49,6 +49,8 @@ describe('GET /api/documents also_in_years', () => {
         mockQuery.mockResolvedValueOnce({ recordset: [] });
         await list();
         const sql = String(mockQuery.mock.calls[0][0]);
+        expect(sql).toContain('d.is_archived = false');
+        expect(sql).toContain('o.is_archived = false');
         expect(sql).toContain('o.client_uuid = d.client_uuid');
         expect(sql).toContain('o.sha256_hash = d.sha256_hash');
         expect(sql).toContain('o.tax_year <> d.tax_year');

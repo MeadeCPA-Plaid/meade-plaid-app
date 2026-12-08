@@ -10,7 +10,7 @@ jest.mock('../shared/auth', () => ({
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(),
+    generateUploadUrl: jest.fn(),
     verifyBlobExists: jest.fn(async () => ({ exists: true, sizeBytes: 5 })),
     readBlobHead: jest.fn(async () => Buffer.from('%PDF-1.7')),
     computeBlobSha256: jest.fn(async () => 'a'.repeat(64)),
@@ -27,9 +27,9 @@ const body = {
     blobPath: `clients/${CLIENT}/2025/${DOC}-w2.pdf`, sha256Hash: 'a'.repeat(64),
 };
 
-async function call() {
+async function call(requestBody = body) {
     const context: any = { log: Object.assign(jest.fn(), { error: jest.fn(), warn: jest.fn() }), res: undefined };
-    await documents(context, { method: 'POST', body, headers: {}, params: {} } as any);
+    await documents(context, { method: 'POST', body: requestBody, headers: {}, params: {} } as any);
     return context;
 }
 
@@ -49,6 +49,13 @@ function database(opts: { sameYear?: any[]; otherYear?: any[] }) {
 const inserted = () => mockQuery.mock.calls.some((c) => String(c[0]).includes('INSERT INTO documents'));
 
 describe('POST /api/documents with the same file in another year', () => {
+    it('refuses a path edited by the caller before touching the database', async () => {
+        database({});
+        const context = await call({ ...body, blobPath: body.blobPath + '/../other.pdf' });
+        expect(context.res.status).toBe(400);
+        expect(mockQuery).not.toHaveBeenCalled();
+    });
+
     it('saves the file and reports the other year', async () => {
         database({ otherYear: [{ tax_year: 2022, filename: 'w2-old.pdf', uploaded_at: '2026-01-01T00:00:00Z' }] });
         const context = await call();
