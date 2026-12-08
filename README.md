@@ -101,7 +101,7 @@ Plaid access tokens are encrypted with data keys stored in `encryption_keys`. A 
 
 ## Environments
 
-**Local development** runs the React app with `npm start` in `frontend` and the Functions host with `npm start` in `api` (`func start` after the API's `prestart` TypeScript build). The dev container installs both dependency sets and Azure Functions Core Tools. 
+**Local development** runs the React app with `npm start` in `frontend` and the Node host with `npm start` in `api`. The dev container installs both dependency sets and Azure Functions Core Tools.
 
 **Sandbox deployment** runs the Node service behind Cloudflare Tunnel. The settings, deployment steps and rollback procedure are in the [sandbox guide](docs/SANDBOX-NODE.md).
 
@@ -115,7 +115,7 @@ npm install --prefix api
 npm install -g azure-functions-core-tools@4 --unsafe-perm true
 ```
 
-Configure local API settings securely, including `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `DOCUMENT_STORAGE_DIR`, `UPLOAD_SIGNING_KEY`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, and the other values required by the Functions.
+Configure local API settings securely, including `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `DOCUMENT_STORAGE_DIR`, `UPLOAD_SIGNING_KEY`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV`, and the other values required by the Node host.
 
 Start the two processes in separate terminals:
 
@@ -129,7 +129,7 @@ cd frontend
 npm start
 ```
 
-The frontend development server runs at `http://localhost:3000`; the Functions host uses the default Azure Functions Core Tools local address. The API can also be built and tested with `npm run build` and `npm test` from `api`; the frontend provides `npm run build` and `npm test`.
+The frontend development server runs at `http://localhost:3000`; the Node host listens on loopback port 8181 by default. The API can also be built and tested with `npm run build` and `npm test` from `api`; the frontend provides `npm run build` and `npm test`.
 
 ## Known limitations
 
