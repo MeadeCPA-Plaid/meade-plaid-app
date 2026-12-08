@@ -3,7 +3,7 @@
  *
  * POST /api/documents - Confirm a completed upload and save the record
  *                        (step 3 of 3, after the browser has uploaded
- *                        directly to Blob using a SAS URL from /api/upload-url)
+ *                        to the app using a signed URL from /api/upload-url)
  * GET  /api/documents?clientUuid=...&taxYear=... - List documents for a client/year
  * GET  /api/documents/:docId - Get a single document record
  *
@@ -16,10 +16,10 @@
 
 import { AzureFunction, Context, HttpRequest } from '@azure/functions';
 import { requireAuth, getStaffIdentity, ClientPrincipal } from '../shared/auth';
-import { verifyBlobExists, readBlobHead, computeBlobSha256, deleteBlob } from '../shared/storage';
+import { buildBlobPath, verifyBlobExists, readBlobHead, computeBlobSha256, deleteBlob } from '../shared/storage';
 import {
     isUuid, isSha256Hex, validateFilenameAndYear, cleanFilename, getExtension,
-    expectedBlobPrefix, headMatchesExtension, getMaxBytes,
+    headMatchesExtension, getMaxBytes,
 } from '../shared/upload-validation';
 import { executeQuery } from '../shared/database';
 import { allowOriginHeader, serverError } from '../shared/http';
@@ -60,6 +60,10 @@ interface ConfirmUploadRequest {
     taxYear: number;
 }
 
+// One sandbox service owns the files. Serialize confirmations for the same ID so
+// a concurrent rejected confirmation cannot unlink a file just recorded by another.
+const confirming = new Set<string>();
+
 const httpTrigger: AzureFunction = async function (
     context: Context,
     req: HttpRequest
@@ -84,9 +88,17 @@ const httpTrigger: AzureFunction = async function (
                 }
                 break;
 
-            case 'POST':
-                await confirmUpload(context, req.body, principal);
+            case 'POST': {
+                const id = req.body?.docId;
+                if (confirming.has(id)) {
+                    context.res = { status: 409, headers: corsHeaders, body: { error: 'Confirmation in progress' } };
+                    return;
+                }
+                confirming.add(id);
+                try { await confirmUpload(context, req.body, principal); }
+                finally { confirming.delete(id); }
                 break;
+            }
 
             default:
                 context.res = {
@@ -144,7 +156,8 @@ const httpTrigger: AzureFunction = async function (
         // The blob path must be exactly the one /api/upload-url issued for this
         // client, year and document. This stops someone confirming (and so
         // "claiming") a file that belongs to another client or path.
-        if (typeof body.blobPath !== 'string' || !body.blobPath.startsWith(expectedBlobPrefix(body.clientUuid, taxYear, body.docId))) {
+        const blobPath = buildBlobPath(body.clientUuid, taxYear, body.docId, body.filename);
+        if (body.blobPath !== blobPath) {
             return bad(400, 'blobPath does not match this upload');
         }
 
@@ -165,14 +178,14 @@ const httpTrigger: AzureFunction = async function (
         }
 
         // ---- Storage checks: the browser uploaded directly, so inspect what actually arrived ----
-        const blob = await verifyBlobExists(body.blobPath);
+        const blob = await verifyBlobExists(blobPath);
         if (!blob.exists) {
             return bad(400, 'The upload link may have expired. Please try again.');
         }
 
         const maxBytes = getMaxBytes();
         const rejectAndDelete = async (status: number, error: string, reason: string) => {
-            await deleteBlob(body.blobPath);
+            await deleteBlob(blobPath);
             ctx.log.warn(`Rejected upload ${body.docId} (${reason}); blob deleted`);
             return bad(status, error);
         };
@@ -185,12 +198,12 @@ const httpTrigger: AzureFunction = async function (
         }
 
         const ext = getExtension(cleanFilename(body.filename));
-        const head = await readBlobHead(body.blobPath, 16);
+        const head = await readBlobHead(blobPath, 16);
         if (!headMatchesExtension(head, ext)) {
             return rejectAndDelete(400, `The file contents do not match a .${ext} file`, 'content_mismatch');
         }
 
-        const actualHash = await computeBlobSha256(body.blobPath);
+        const actualHash = await computeBlobSha256(blobPath);
         if (actualHash.toLowerCase() !== body.sha256Hash.toLowerCase()) {
             return rejectAndDelete(400, 'The uploaded file does not match its checksum. Please upload it again', 'hash_mismatch');
         }
@@ -198,8 +211,8 @@ const httpTrigger: AzureFunction = async function (
         // Duplicate check: same client, same tax year, same file content
         const existing = await executeQuery<DocumentRecord>(
             `SELECT doc_id, filename, uploaded_at FROM documents
-             WHERE client_uuid = $1 AND tax_year = $2 AND sha256_hash = $3`,
-            [body.clientUuid, taxYear, body.sha256Hash]
+             WHERE client_uuid = $1 AND tax_year = $2 AND sha256_hash = $3 AND is_archived = false`,
+            [body.clientUuid, taxYear, actualHash]
         );
 
         if (existing.recordset.length > 0) {
@@ -219,9 +232,9 @@ const httpTrigger: AzureFunction = async function (
         // Same file already filed under a different tax year: still saved, but staff are told
         const otherYear = await executeQuery<DocumentRecord>(
             `SELECT tax_year, filename, uploaded_at FROM documents
-             WHERE client_uuid = $1 AND tax_year <> $2 AND sha256_hash = $3
+             WHERE client_uuid = $1 AND tax_year <> $2 AND sha256_hash = $3 AND is_archived = false
              ORDER BY uploaded_at DESC NULLS LAST LIMIT 1`,
-            [body.clientUuid, taxYear, body.sha256Hash]
+            [body.clientUuid, taxYear, actualHash]
         );
         const sameFileInOtherYear = otherYear.recordset[0]
             ? {
@@ -246,10 +259,10 @@ const httpTrigger: AzureFunction = async function (
                 body.docId,
                 body.clientUuid,
                 taxYear,
-                body.blobPath,
+                blobPath,
                 cleanFilename(body.filename),
                 blob.sizeBytes || 0,
-                body.sha256Hash,
+                actualHash,
                 staffIdentity,
             ]
         );
@@ -289,10 +302,11 @@ const httpTrigger: AzureFunction = async function (
                    (SELECT string_agg(y.tax_year::text, ',' ORDER BY y.tax_year)
                       FROM (SELECT DISTINCT o.tax_year FROM documents o
                              WHERE o.client_uuid = d.client_uuid
+                               AND o.is_archived = false
                                AND o.sha256_hash = d.sha256_hash
                                AND o.tax_year <> d.tax_year) y) AS also_in_years
             FROM documents d
-            WHERE d.client_uuid = $1
+            WHERE d.client_uuid = $1 AND d.is_archived = false
               AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = d.client_uuid AND c.is_archived = false)`;
 
         const params: unknown[] = [clientUuid];
@@ -345,7 +359,8 @@ const httpTrigger: AzureFunction = async function (
             `SELECT doc_id, client_uuid, tax_year, blob_path, filename,
                     file_size, sha256_hash, uploaded_by, uploaded_at
              FROM documents
-             WHERE doc_id = $1`,
+             WHERE doc_id = $1 AND is_archived = false
+               AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = documents.client_uuid AND c.is_archived = false)`,
             [id]
         );
 

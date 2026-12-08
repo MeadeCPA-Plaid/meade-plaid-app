@@ -81,6 +81,9 @@ CREATE TABLE documents (
   sha256_hash varchar(64) NOT NULL,
   uploaded_by varchar(100) NOT NULL,
   uploaded_at timestamptz DEFAULT now(),
+  is_archived boolean NOT NULL DEFAULT false,
+  archived_at timestamptz,
+  archived_by varchar(100),
   PRIMARY KEY (doc_id)
 );
 

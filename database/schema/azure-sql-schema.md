@@ -234,6 +234,8 @@ Indexes:
 
 ### documents
 
+The table below records the historical Azure export. The sandbox PostgreSQL table also has `is_archived boolean NOT NULL DEFAULT false`, `archived_at timestamptz` and `archived_by varchar(100)`. The last two columns are nullable.
+
 | # | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|---|
 | 1 | `doc_id` | uniqueidentifier | no | `(newid())` | PK |

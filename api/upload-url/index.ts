@@ -1,21 +1,7 @@
-/**
- * Upload URL Endpoint
- *
- * POST /api/upload-url - Get a short-lived, write-only SAS URL for uploading
- * a single document directly to Blob Storage.
- *
- * Flow this supports (step 1 of 3):
- *   1. Browser calls this endpoint with { clientUuid, taxYear, filename } <- here
- *   2. Browser uploads the file directly to Blob using the returned SAS URL
- *   3. Browser calls POST /api/documents to confirm the upload and save the record
- *
- * @module upload-url
- */
-
 import { AzureFunction, Context, HttpRequest } from '@azure/functions';
 import { randomUUID } from 'crypto';
 import { requireAuth } from '../shared/auth';
-import { buildBlobPath, generateUploadSasUrl } from '../shared/storage';
+import { buildBlobPath, generateUploadUrl } from '../shared/storage';
 import { executeQuery } from '../shared/database';
 import { isUuid, validateFilenameAndYear, getMaxBytes } from '../shared/upload-validation';
 import { allowOriginHeader, serverError } from '../shared/http';
@@ -89,7 +75,7 @@ const httpTrigger: AzureFunction = async function (
             return;
         }
 
-        // Confirm the client_uuid actually exists before handing out a SAS URL for it
+        // Confirm the client_uuid actually exists before handing out an upload URL for it
         const clientCheck = await executeQuery<{ client_id: number }>(
             `SELECT client_id FROM clients WHERE client_uuid = $1 AND is_archived = false`,
             [body.clientUuid]
@@ -108,7 +94,7 @@ const httpTrigger: AzureFunction = async function (
         const docId = randomUUID();
         const blobPath = buildBlobPath(body.clientUuid, taxYear, docId, body.filename);
 
-        const { sasUrl, expiresAt } = await generateUploadSasUrl(blobPath);
+        const { uploadUrl, expiresAt } = generateUploadUrl(blobPath);
 
         context.log(`Issued upload URL for client ${body.clientUuid}, doc ${docId}`);
 
@@ -117,7 +103,8 @@ const httpTrigger: AzureFunction = async function (
             body: {
                 docId,
                 blobPath,
-                sasUrl,
+                uploadUrl,
+                sasUrl: uploadUrl, // Existing browser bundles still read this field.
                 expiresAt: expiresAt.toISOString(),
                 taxYear,
                 maxBytes,

@@ -1,3 +1,5 @@
+import { documentRoutes } from './document-routes';
+import { checkDocumentStorage } from './shared/storage';
 import express, { ErrorRequestHandler, Request } from 'express';
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import path from 'path';
@@ -94,6 +96,7 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
         res.locals.principal = principal;
         next();
     });
+    app.use('/api', documentRoutes);
     app.use('/api', express.raw({ type: () => true, limit: '100mb' }), api, (_req, res) => {
         res.status(404).end();
     });
@@ -112,6 +115,7 @@ export function createApp(apiDir = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) {
+    checkDocumentStorage();
     loadMasterKey();
     const port = Number(process.env.PORT ?? '8181');
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');

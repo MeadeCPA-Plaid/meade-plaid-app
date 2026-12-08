@@ -9,7 +9,7 @@ jest.mock('../shared/database', () => ({
 }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(async () => ({ sasUrl: 'https://example.invalid/sas', expiresAt: new Date('2026-11-16T12:00:00Z') })),
+    generateUploadUrl: jest.fn(() => ({ uploadUrl: '/api/document-upload', expiresAt: new Date('2026-11-16T12:00:00Z') })),
 }));
 
 import httpTrigger from '../upload-url/index';

@@ -1,150 +1,143 @@
-/**
- * Blob storage utility — SAS URL generation and path building
- *
- * Blob layout: clients/{client_uuid}/{taxYear}/{docId}-{filename}
- * One folder per client, subfolder per tax year, unique doc ID prefix so
- * files never collide even with duplicate filenames.
- *
- * client_uuid is used here deliberately, never client_id — this is exactly
- * the kind of externally-facing, durable path the UUID exists for.
- *
- * @module shared/storage
- */
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { accessSync, constants, realpathSync, statSync } from 'fs';
+import { lstat, mkdir, open, realpath, rename, unlink } from 'fs/promises';
+import path from 'path';
+import { Readable } from 'stream';
+import { cleanFilename, getMaxBytes, isUuid } from './upload-validation';
 
-import {
-    BlobServiceClient,
-    StorageSharedKeyCredential,
-    generateBlobSASQueryParameters,
-    BlobSASPermissions,
-    SASProtocol,
-} from '@azure/storage-blob';
+export const storageRoot = () => path.resolve(process.env.DOCUMENT_STORAGE_DIR || '/var/lib/meade-sandbox/files');
 
-const CONTAINER_NAME = 'documents';
-const SAS_EXPIRY_MINUTES = 15;
-
-let blobServiceClient: BlobServiceClient | null = null;
-let sharedKeyCredential: StorageSharedKeyCredential | null = null;
-
-/**
- * Parses AZURE_STORAGE_CONNECTION_STRING into account name/key and returns
- * a singleton BlobServiceClient + credential pair.
- */
-function getBlobClients(): { client: BlobServiceClient; credential: StorageSharedKeyCredential } {
-    if (blobServiceClient && sharedKeyCredential) {
-        return { client: blobServiceClient, credential: sharedKeyCredential };
-    }
-
-    const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
-    if (!connectionString) {
-        throw new Error('AZURE_STORAGE_CONNECTION_STRING app setting is not configured');
-    }
-
-    const accountNameMatch = connectionString.match(/AccountName=([^;]+)/i);
-    const accountKeyMatch = connectionString.match(/AccountKey=([^;]+)/i);
-
-    if (!accountNameMatch || !accountKeyMatch) {
-        throw new Error('AZURE_STORAGE_CONNECTION_STRING is malformed — missing AccountName/AccountKey');
-    }
-
-    sharedKeyCredential = new StorageSharedKeyCredential(accountNameMatch[1], accountKeyMatch[1]);
-    blobServiceClient = BlobServiceClient.fromConnectionString(connectionString);
-
-    return { client: blobServiceClient, credential: sharedKeyCredential };
+function signingKey(): string {
+    const key = process.env.UPLOAD_SIGNING_KEY;
+    if (!key?.trim()) throw new Error('UPLOAD_SIGNING_KEY is required');
+    return key;
 }
 
-/**
- * Builds the blob path for a document. client_uuid only — never client_id.
- */
+export function checkDocumentStorage(): void {
+    signingKey();
+    const root = storageRoot();
+    try {
+        if (!statSync(root).isDirectory() || realpathSync(root) !== root) throw new Error();
+        accessSync(root, constants.R_OK | constants.W_OK | constants.X_OK);
+    } catch {
+        throw new Error('DOCUMENT_STORAGE_DIR must be a writable, accessible directory without symbolic links');
+    }
+}
+
 export function buildBlobPath(clientUuid: string, taxYear: number, docId: string, filename: string): string {
-    const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-    return `clients/${clientUuid}/${taxYear}/${docId}-${safeFilename}`;
+    if (!isUuid(clientUuid) || !isUuid(docId) || !Number.isInteger(taxYear)) throw new Error('Invalid upload identity');
+    return `clients/${clientUuid}/${taxYear}/${docId}-${cleanFilename(filename).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 }
 
-/**
- * Generates a short-lived, write-only SAS URL for a single blob path.
- * The browser uploads directly to this URL, bypassing the API entirely —
- * that's what avoids the size bottleneck of proxying the file through a Function.
- */
-export async function generateUploadSasUrl(blobPath: string): Promise<{ sasUrl: string; expiresAt: Date }> {
-    const { client, credential } = getBlobClients();
-    const containerClient = client.getContainerClient(CONTAINER_NAME);
-
-    const expiresAt = new Date(Date.now() + SAS_EXPIRY_MINUTES * 60 * 1000);
-
-    const sasOptions = {
-        containerName: CONTAINER_NAME,
-        blobName: blobPath,
-        permissions: BlobSASPermissions.parse('cw'), // create + write only — no read, no delete
-        protocol: SASProtocol.Https,
-        startsOn: new Date(Date.now() - 5 * 60 * 1000), // 5 min clock-skew buffer
-        expiresOn: expiresAt,
-    };
-
-    const sasToken = generateBlobSASQueryParameters(sasOptions, credential).toString();
-    const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
-    const sasUrl = `${blockBlobClient.url}?${sasToken}`;
-
-    return { sasUrl, expiresAt };
-}
-
-async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+// The root and its parents are controlled by the administrator. Only the service
+// can change descendants. Walk one directory at a time before creating or opening files.
+async function diskPath(relative: string, create = false): Promise<string> {
+    const parts = relative.split('/');
+    const leaf = parts[3] || '';
+    if (parts.length !== 4 || parts[0] !== 'clients' || !isUuid(parts[1]) || !/^\d{4}$/.test(parts[2])
+        || !isUuid(leaf.slice(0, 36)) || !/^-[a-zA-Z0-9._-]+$/.test(leaf.slice(36))) {
+        throw new Error('Invalid document storage path');
     }
-    return Buffer.concat(chunks);
+    let parent = storageRoot();
+    if (await realpath(parent) !== parent) throw new Error('Invalid document storage root');
+    for (const component of parts.slice(0, -1)) {
+        parent = path.join(parent, component);
+        if (create) {
+            try { await mkdir(parent, { mode: 0o700 }); }
+            catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+        }
+        if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid document storage directory');
+    }
+    return path.join(parent, leaf);
 }
 
-/**
- * Reads the first few bytes of a stored blob so the API can check the real
- * file type (magic bytes) instead of trusting the file name.
- */
-export async function readBlobHead(blobPath: string, bytes = 16): Promise<Buffer> {
-    const { client } = getBlobClients();
-    const blockBlobClient = client.getContainerClient(CONTAINER_NAME).getBlockBlobClient(blobPath);
-    const response = await blockBlobClient.download(0, bytes);
-    if (!response.readableStreamBody) return Buffer.alloc(0);
-    return streamToBuffer(response.readableStreamBody);
+function signature(relative: string, expires: string): Buffer {
+    return createHmac('sha256', signingKey()).update(JSON.stringify([relative, expires])).digest();
 }
 
-/**
- * Computes the SHA-256 of a stored blob by streaming it, so the API never
- * trusts a hash supplied by the browser.
- */
-export async function computeBlobSha256(blobPath: string): Promise<string> {
-    const { createHash } = await import('crypto');
-    const { client } = getBlobClients();
-    const blockBlobClient = client.getContainerClient(CONTAINER_NAME).getBlockBlobClient(blobPath);
-    const response = await blockBlobClient.download();
-    if (!response.readableStreamBody) throw new Error('Blob has no content');
+export function generateUploadUrl(blobPath: string) {
+    const expires = String(Date.now() + 15 * 60_000);
+    const params = new URLSearchParams({ path: blobPath, expires, signature: signature(blobPath, expires).toString('hex') });
+    return { uploadUrl: '/api/document-upload?' + params, expiresAt: new Date(Number(expires)) };
+}
+
+export function signedUploadPath(query: Record<string, unknown>): string | undefined {
+    const { path: relative, expires, signature: sig } = query;
+    if (typeof relative !== 'string' || typeof expires !== 'string' || !/^\d{13}$/.test(expires)
+        || Number(expires) <= Date.now() || typeof sig !== 'string' || !/^[a-f0-9]{64}$/.test(sig)) return;
+    return timingSafeEqual(signature(relative, expires), Buffer.from(sig, 'hex')) ? relative : undefined;
+}
+
+export async function storeUpload(relative: string, body: Readable): Promise<void> {
+    const dest = await diskPath(relative, true);
+    const parent = path.dirname(dest);
+    const temp = path.join(parent, '.' + randomUUID() + '.part');
+    // Exclusive reservation serializes rename (which alone can overwrite on Linux).
+    // Retain the consumed marker even when confirmation later rejects the contents.
+    const marker = path.join(parent, '.' + path.basename(dest).slice(0, 36) + '.used');
+    try { await (await open(marker, 'wx', 0o600)).close(); }
+    catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw Object.assign(new Error('Upload already used'), { status: 409 });
+        throw err;
+    }
+    let published = false;
+    try {
+        try {
+            await lstat(dest);
+            throw Object.assign(new Error('Document already exists'), { status: 409 });
+        } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+        const handle = await open(temp, 'wx', 0o600);
+        try {
+            let bytes = 0;
+            const limit = getMaxBytes();
+            try {
+                for await (const chunk of body.iterator({ destroyOnReturn: false })) {
+                    bytes += chunk.length;
+                    if (bytes > limit) throw Object.assign(new Error('Upload too large'), { status: 413 });
+                    await handle.writeFile(chunk);
+                }
+            } finally { await handle.close(); }
+            await rename(temp, dest);
+            published = true;
+        } finally { if (!published) await unlink(temp); }
+    } finally { if (!published) await unlink(marker); }
+}
+
+export async function openDocument(relative: string) {
+    const handle = await open(await diskPath(relative), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+        if (!(await handle.stat()).isFile()) throw new Error('Invalid document file');
+        return handle;
+    } catch (err) { await handle.close(); throw err; }
+}
+
+export async function readBlobHead(relative: string, bytes = 16): Promise<Buffer> {
+    const file = await openDocument(relative);
+    try {
+        const head = Buffer.alloc(bytes);
+        const { bytesRead } = await file.read(head, 0, bytes, 0);
+        return head.subarray(0, bytesRead);
+    } finally { await file.close(); }
+}
+
+export async function computeBlobSha256(relative: string): Promise<string> {
     const hash = createHash('sha256');
-    for await (const chunk of response.readableStreamBody) {
-        hash.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
+    for await (const chunk of (await openDocument(relative)).createReadStream()) hash.update(chunk);
     return hash.digest('hex');
 }
 
-/** Deletes a rejected upload so bad files do not stay in storage. */
-export async function deleteBlob(blobPath: string): Promise<void> {
-    const { client } = getBlobClients();
-    await client.getContainerClient(CONTAINER_NAME).getBlockBlobClient(blobPath).deleteIfExists();
+export async function deleteBlob(relative: string): Promise<void> {
+    try { await unlink(await diskPath(relative)); }
+    catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
 }
 
-/**
- * Confirms a blob actually exists and returns its size — called after the
- * browser reports the upload is done, so we don't trust the client's word
- * for it when writing the documents row.
- */
-export async function verifyBlobExists(blobPath: string): Promise<{ exists: boolean; sizeBytes?: number }> {
-    const { client } = getBlobClients();
-    const containerClient = client.getContainerClient(CONTAINER_NAME);
-    const blockBlobClient = containerClient.getBlockBlobClient(blobPath);
-
-    const exists = await blockBlobClient.exists();
-    if (!exists) {
-        return { exists: false };
+export async function verifyBlobExists(relative: string): Promise<{ exists: boolean; sizeBytes?: number }> {
+    try {
+        const file = await openDocument(relative);
+        try { return { exists: true, sizeBytes: (await file.stat()).size }; }
+        finally { await file.close(); }
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false };
+        throw err;
     }
-
-    const properties = await blockBlobClient.getProperties();
-    return { exists: true, sizeBytes: properties.contentLength };
 }
