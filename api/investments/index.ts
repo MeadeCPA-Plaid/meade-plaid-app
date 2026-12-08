@@ -177,7 +177,7 @@ const httpTrigger: AzureFunction = async function (
             FROM holdings h
             JOIN securities s ON h.security_id = s.security_id
             JOIN accounts a ON h.account_id = a.account_id
-            JOIN items i ON a.item_id = i.item_id AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived'
+            ${itemId || clientId ? 'JOIN items i ON a.item_id = i.item_id' : ''}
             ${whereClause}
             ORDER BY h.institution_value DESC
         `;
@@ -226,7 +226,7 @@ const httpTrigger: AzureFunction = async function (
             FROM investment_transactions t
             JOIN accounts a ON t.account_id = a.account_id
             LEFT JOIN securities s ON t.security_id = s.security_id
-            JOIN items i ON a.item_id = i.item_id AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived'
+            ${itemId || clientId ? 'JOIN items i ON a.item_id = i.item_id' : ''}
             ${txnWhereClause}
             ORDER BY t.transaction_date DESC, t.investment_transaction_id DESC
             LIMIT 25

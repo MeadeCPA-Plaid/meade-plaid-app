@@ -87,6 +87,9 @@ test('bank connections and active accounts', async () => {
     keys(result.items[0], item + ' accounts');
     expect(result.items[0].plaid_item_id).toBe('example-iden');
     keys(result.items[0].accounts[0], account);
+    expect(query.mock.calls[0][0]).not.toContain('is_archived');
+    expect(query.mock.calls[1][0]).toContain('is_archived = false');
+    expect(query.mock.calls[1][0]).not.toContain("status IS DISTINCT FROM");
     expect(query.mock.calls[2][0]).toContain('AND is_active = true');
 });
 

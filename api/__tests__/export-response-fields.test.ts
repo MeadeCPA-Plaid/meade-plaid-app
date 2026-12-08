@@ -12,7 +12,7 @@ jest.mock('archiver', () => ({
 jest.mock('../shared/auth', () => ({ requireAuth: () => ({}) }));
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));
 
-test('ZIP entries use fixed CSV headers and exclude archived banks and inactive accounts', async () => {
+test('ZIP entries use fixed CSV headers and preserve sandbox account and bank visibility', async () => {
     const query = executeQuery as jest.Mock;
     query.mockResolvedValue({ recordset: [{ client_id: 1, item_id: 2, account_id: 3, unexpected_column: 'private' }] });
     const ctx: any = { log: Object.assign(jest.fn(), { error: jest.fn() }) };
@@ -35,7 +35,7 @@ test('ZIP entries use fixed CSV headers and exclude archived banks and inactive 
         'investment_transactions.csv': 'Account ID,Account Name,Ticker,Security Name,Date,Description,Type,Subtype,Amount,Price,Quantity,Fees,Currency',
     });
     for (const [sql] of query.mock.calls) {
-        if (sql.includes('FROM items WHERE')) expect(sql).toContain('AND is_archived = false');
-        if (sql.includes('FROM accounts') || sql.includes('JOIN accounts')) expect(sql).toContain('is_active = true');
+        if (sql.includes('FROM items WHERE')) expect(sql).not.toMatch(/is_archived|status IS DISTINCT FROM/);
+        if (sql.includes('FROM accounts') || sql.includes('JOIN accounts')) expect(sql).not.toMatch(/is_active\s*=/);
     }
 });

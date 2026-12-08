@@ -205,7 +205,7 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
                     THEN 1 ELSE 0 
                 END)::integer AS items_needing_attention
             FROM items
-            WHERE is_archived = false AND status IS DISTINCT FROM 'archived'
+            WHERE is_archived = false
             GROUP BY client_id
         ) item_counts ON item_counts.client_id = c.client_id
         ${whereClause}

@@ -77,7 +77,7 @@ async function listLinkTokens(context: Context, req: HttpRequest): Promise<void>
 
     context.log(`Listing link tokens: clientId=${clientId}, status=${status}, needsAction=${needsAction}, days=${days}`);
 
-    let whereClause = "WHERE c.is_archived = false AND lt.created_at > now() - $1::integer * interval '1 day'";
+    let whereClause = "WHERE lt.created_at > now() - $1::integer * interval '1 day'";
     const params = [days];
 
     if (clientId) {

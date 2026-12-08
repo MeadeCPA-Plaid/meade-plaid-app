@@ -93,7 +93,7 @@ const httpTrigger: AzureFunction = async function (
         const clientResult = await executeQuery<ClientRecord>(
             `SELECT client_id, email, phone_number, plaid_user_id
              FROM clients
-             WHERE client_id = $1 AND is_archived = false`,
+             WHERE client_id = $1`,
             [clientId]
         );
 
@@ -122,7 +122,7 @@ const httpTrigger: AzureFunction = async function (
             const itemResult = await executeQuery<ItemRecord>(
                 `SELECT item_id, client_id, access_token, access_token_key_id, institution_name
                  FROM items
-                 WHERE item_id = $1 AND client_id = $2 AND is_archived = false AND status IS DISTINCT FROM 'archived'`,
+                 WHERE item_id = $1 AND client_id = $2`,
                 [itemId, clientId]
             );
 

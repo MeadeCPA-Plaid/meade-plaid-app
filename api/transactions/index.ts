@@ -259,8 +259,7 @@ async function getTransaction(
         JOIN accounts a ON t.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
         WHERE t.transaction_id = $1
-          AND t.is_archived = false AND a.is_active = true AND i.is_archived = false
-          AND i.status IS DISTINCT FROM 'archived'`,
+          AND t.is_archived = false`,
         [transactionId]
     );
 
@@ -305,9 +304,6 @@ async function listTransactions(
     const conditions: string[] = [
         't.is_archived = false',
         't.is_removed = false',
-        'a.is_active = true',
-        'i.is_archived = false',
-        "i.status IS DISTINCT FROM 'archived'",
     ];
     const params: unknown[] = [];
 

@@ -190,7 +190,7 @@ async function getCreditLiabilities(whereClause: string, params: unknown[]) {
         FROM liabilities_credit lc
         JOIN accounts a ON lc.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lc.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
+        WHERE lc.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY lc.credit_liability_id`,
         params
     );
@@ -242,7 +242,7 @@ async function getStudentLiabilities(whereClause: string, params: unknown[]) {
         FROM liabilities_student ls
         JOIN accounts a ON ls.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE ls.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
+        WHERE ls.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY ls.student_liability_id`,
         params
     );
@@ -287,7 +287,7 @@ async function getMortgageLiabilities(whereClause: string, params: unknown[]) {
         FROM liabilities_mortgage lm
         JOIN accounts a ON lm.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE lm.is_archived = false AND a.is_active = true AND i.is_archived = false AND i.status IS DISTINCT FROM 'archived' AND ${whereClause}
+        WHERE lm.is_archived = false AND a.is_active = true AND ${whereClause}
         ORDER BY lm.mortgage_liability_id`,
         params
     );

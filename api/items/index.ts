@@ -99,7 +99,7 @@ async function getItem(context: Context, itemId: number): Promise<void> {
     // Fetch item (excluding access_token for security, only non-archived)
     const itemResult = await executeQuery<{ item_id: number }>(
         `SELECT item_id FROM items
-        WHERE item_id = $1 AND is_archived = false AND status IS DISTINCT FROM 'archived'`,
+        WHERE item_id = $1 AND is_archived = false`,
         [itemId]
     );
 

@@ -98,7 +98,7 @@ const httpTrigger: AzureFunction = async function (
 
         // Verify client exists
         const clientResult = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE client_id = $1 AND is_archived = false`,
+            `SELECT client_id FROM clients WHERE client_id = $1`,
             [clientIdNum]
         );
 
@@ -125,7 +125,7 @@ const httpTrigger: AzureFunction = async function (
                 transactions_last_successful_update,
                 created_at
             FROM items
-            WHERE client_id = $1 AND is_archived = false AND status IS DISTINCT FROM 'archived'
+            WHERE client_id = $1 AND is_archived = false
             ORDER BY created_at DESC NULLS LAST`,
             [clientIdNum]
         );
