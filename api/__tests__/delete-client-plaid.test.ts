@@ -48,7 +48,7 @@ it('disconnects each bank at Plaid and archives the client last', async () => {
     expect(mockArchive).toHaveBeenCalledTimes(2);
     expect(mockArchive.mock.calls[0][2]).toEqual({ removeFromPlaid: true, reason: 'client_archived' });
     expect(res.status).toBe(200);
-    expect(JSON.parse(JSON.stringify(res.body))).toEqual({});
+    expect(JSON.parse(JSON.stringify(res.body))).toEqual({ message: 'Client and all related data deleted successfully' });
 
     const calls = mockQuery.mock.calls.map((c) => c[0] as string);
     const clientUpdate = calls.findIndex((q) => /UPDATE clients SET is_archived = true/.test(q));
@@ -62,7 +62,7 @@ it('warns, but still archives, when Plaid could not be told for some connections
     const res = await call();
 
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body)).toEqual(["warning"]);
+    expect(res.body).toEqual({ message: 'Client and all related data deleted successfully', warning: expect.any(String) });
     expect(res.body.warning).toMatch(/^1 bank connection could not be disconnected at Plaid/);
     expect(mockQuery.mock.calls.some((c) => /UPDATE clients SET is_archived = true/.test(c[0]))).toBe(true);
 });
@@ -72,7 +72,7 @@ it('a client with no bank connections never calls Plaid', async () => {
     const res = await call();
     expect(mockArchive).not.toHaveBeenCalled();
     expect(res.status).toBe(200);
-    expect(JSON.parse(JSON.stringify(res.body))).toEqual({});
+    expect(JSON.parse(JSON.stringify(res.body))).toEqual({ message: 'Client and all related data deleted successfully' });
 });
 
 it('returns 404 and changes nothing for a client that is already archived', async () => {

@@ -160,8 +160,8 @@ async function deleteItem(
     context.res = {
         status: 200,
         body: {
+            message: 'Item and all related data deleted successfully',
             warning: plaidWarning(plaidFailed ? 1 : 0),
-
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

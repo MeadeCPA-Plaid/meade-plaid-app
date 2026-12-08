@@ -50,6 +50,7 @@ export interface DocumentRecord {
 }
 
 export interface UploadResult {
+    message: string;
     docId: string;
     filename: string;
     duplicate: boolean;
@@ -143,6 +144,7 @@ export async function uploadDocument(
     const result = await confirmResponse.json();
 
     return {
+        message: result.message,
         docId: result.duplicate ? result.existingDoc.doc_id : docId,
         filename: file.name,
         duplicate: !!result.duplicate,

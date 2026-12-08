@@ -1,4 +1,6 @@
 import clients from '../clients';
+import items from '../items';
+import { buildBlobPath } from '../shared/storage';
 import clientItems from '../client-items';
 import documents from '../documents';
 import investments from '../investments';
@@ -14,8 +16,18 @@ import { executeQuery } from '../shared/database';
 import { getItemsWithPendingSyncUpdates } from '../shared/transaction-sync-service';
 import { AzureFunction } from '@azure/functions';
 
-jest.mock('../shared/auth', () => ({ requireAuth: () => ({}) }));
+jest.mock('../shared/auth', () => ({ requireAuth: () => ({}), getStaffIdentity: () => 'test' }));
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));
+jest.mock('../shared/storage', () => ({
+    buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
+    verifyBlobExists: () => ({ exists: true, sizeBytes: 5 }),
+    readBlobHead: () => Buffer.from('%PDF-'),
+    computeBlobSha256: () => 'a'.repeat(64),
+}));
+jest.mock('../shared/archive-item', () => ({
+    plaidWarning: jest.requireActual('../shared/archive-item').plaidWarning,
+    archiveItem: () => ({ found: true, plaidRemoval: 'removed' }),
+}));
 jest.mock('../shared/encryption', () => ({ decrypt: jest.fn() }));
 jest.mock('../shared/plaid-client', () => ({
     sandboxResetLogin: jest.fn(),
@@ -70,10 +82,37 @@ test('client create and update', async () => {
     rows();
     rows(fixture('client_id client_uuid'));
     const input = { first_name: 'A', last_name: 'B', email: 'example@example.invalid', account_type: 'personal', fiscal_year_start_date: '2025-01-01', state: 'IL' };
-    keys(await call(clients, 'POST', {}, {}, input), 'client_id');
+    expect(await call(clients, 'POST', {}, {}, input)).toStrictEqual({ client_id: 1, message: 'Client created successfully' });
     rows({ client_id: 1 });
     rows();
-    expect(await call(clients, 'PUT', { id: '1' }, {}, { state: 'IL' })).toEqual({});
+    expect(await call(clients, 'PUT', { id: '1' }, {}, { state: 'IL' })).toStrictEqual({ message: 'Client updated successfully' });
+});
+
+test('successful archives return the original message', async () => {
+    rows({ client_id: 1 });
+    rows();
+    rows();
+    expect(await call(clients, 'DELETE', { id: '1' })).toEqual({ message: 'Client and all related data deleted successfully' });
+    expect(await call(items, 'DELETE', { id: '1' })).toEqual({ message: 'Item and all related data deleted successfully' });
+});
+
+test('document confirmation returns the original message for new and duplicate files', async () => {
+    const filename = 'test.pdf';
+    const body = { docId: id, clientUuid: id, taxYear: 2025, filename,
+        blobPath: buildBlobPath(id, 2025, id, filename), sha256Hash: 'a'.repeat(64) };
+    rows({ client_id: 1 });
+    rows();
+    rows();
+    rows();
+    rows();
+    expect(await call(documents, 'POST', {}, {}, body)).toEqual({ message: 'Document recorded successfully' });
+    rows({ client_id: 1 });
+    rows();
+    const existingDoc = { doc_id: id, filename, uploaded_at: '2025-01-01' };
+    rows({ ...existingDoc, unexpected_column: 'private' });
+    expect(await call(documents, 'POST', {}, {}, body)).toStrictEqual({
+        duplicate: true, existingDoc, message: 'This file was already uploaded for this client and tax year',
+    });
 });
 
 test('bank connections and active accounts', async () => {

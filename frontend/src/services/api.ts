@@ -96,8 +96,8 @@ export interface CreateClientRequest {
 
 export async function createClient(
     client: CreateClientRequest
-): Promise<{ client_id: number }> {
-    return fetchApi<{ client_id: number }>('/clients', {
+): Promise<{ client_id: number; message: string }> {
+    return fetchApi<{ client_id: number; message: string }>('/clients', {
         method: 'POST',
         body: JSON.stringify(client),
     });
@@ -109,8 +109,8 @@ export async function createClient(
 export async function updateClient(
     clientId: number,
     updates: Partial<Client>
-): Promise<Record<string, never>> {
-    return fetchApi<Record<string, never>>(`/clients/${clientId}`, {
+): Promise<{ message: string }> {
+    return fetchApi<{ message: string }>(`/clients/${clientId}`, {
         method: 'PUT',
         body: JSON.stringify(updates),
     });
@@ -119,8 +119,8 @@ export async function updateClient(
 /**
  * Delete a client
  */
-export async function deleteClient(clientId: number): Promise<{ warning?: string }> {
-    return fetchApi<{ warning?: string }>(`/clients/${clientId}`, { method: 'DELETE' });
+export async function deleteClient(clientId: number): Promise<{ message: string; warning?: string }> {
+    return fetchApi<{ message: string; warning?: string }>(`/clients/${clientId}`, { method: 'DELETE' });
 }
 
 /**
@@ -160,9 +160,9 @@ export async function getItem(itemId: number): Promise<Record<string, never>> {
 export async function deleteItem(
     itemId: number,
     removeFromPlaid: boolean = false
-): Promise<{ warning?: string }> {
+): Promise<{ message: string; warning?: string }> {
     const query = removeFromPlaid ? '?removeFromPlaid=true' : '';
-    return fetchApi<{ warning?: string }>(`/items/${itemId}${query}`, { method: 'DELETE' });
+    return fetchApi<{ message: string; warning?: string }>(`/items/${itemId}${query}`, { method: 'DELETE' });
 }
 
 // ============================================================================

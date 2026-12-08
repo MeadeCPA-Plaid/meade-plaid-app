@@ -384,6 +384,7 @@ async function createClient(context: Context, body: any): Promise<void> {
         status: 201,
         body: {
             client_id: newClientId,
+            message: 'Client created successfully',
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
@@ -495,7 +496,7 @@ async function updateClient(
 
     context.res = {
         status: 200,
-        body: {},
+        body: { message: 'Client updated successfully' },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -566,6 +567,7 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
     context.res = {
         status: 200,
         body: {
+            message: 'Client and all related data deleted successfully',
             warning: plaidWarning(failed),
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

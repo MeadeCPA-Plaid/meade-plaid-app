@@ -272,7 +272,7 @@ describe('Items Endpoint', () => {
 
             // Should still succeed with local deletion
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body).toEqual({ warning: expect.stringContaining("Plaid") });
+            expect(context.res?.body).toEqual({ message: 'Item and all related data deleted successfully', warning: expect.stringContaining('Plaid') });
             expect(mockItemRemove).toHaveBeenCalledTimes(1);
             expect(context.log.warn).toHaveBeenCalled();
         });

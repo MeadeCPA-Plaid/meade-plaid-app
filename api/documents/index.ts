@@ -221,6 +221,7 @@ const httpTrigger: AzureFunction = async function (
                 status: 200,
                 body: {
                     duplicate: true,
+                    message: 'This file was already uploaded for this client and tax year',
                     existingDoc: {
                         doc_id: existing.recordset[0].doc_id,
                         filename: existing.recordset[0].filename,
@@ -273,7 +274,7 @@ const httpTrigger: AzureFunction = async function (
 
         ctx.res = {
             status: 201,
-            body: { sameFileInOtherYear },
+            body: { message: 'Document recorded successfully', sameFileInOtherYear },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
     }
