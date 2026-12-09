@@ -2,6 +2,8 @@
 
 Staff select a client and tax year, then upload through the app. Each signed upload link is valid for 15 minutes and accepts one successful write. The API checks the actual file type, size and SHA-256 checksum before recording it in PostgreSQL. Downloads require a signed-in staff member and an active client and document. Archiving keeps the file.
 
+Each download records the document ID, signed-in staff email and start time in PostgreSQL's `document_downloads` table before the app sends any file bytes. An audit write failure blocks the download. A row records a start, even if the transfer is later interrupted. Historical entries stay in the private storage directory's `.download-audit.jsonl` file.
+
 ## Location and settings
 
 Set these in the protected service environment file `/etc/meade-sandbox/app.env`.
@@ -17,7 +19,7 @@ Files have mode 0600. Each database row holds a relative path of the form `clien
 
 ## Install the sandbox release
 
-Before deploying, provision the signing key and confirm the service account can write to the existing private directory. The host stops at startup if either check fails. The existing sandbox already has the document archive columns. Use the existing Entra staff policy to grant staff access. This release needs no database or Cloudflare dashboard changes.
+Before deploying, provision the signing key and confirm the service account can write to the existing private directory. The host stops at startup if either check fails. The existing sandbox already has the document archive columns. Use the existing Entra staff policy to grant staff access.
 
 After merge, run these commands as the checkout owner on the VM. The deploy script installs the revised service file, reloads systemd and restarts the sandbox with the matching application.
 
@@ -25,6 +27,22 @@ After merge, run these commands as the checkout owner on the VM. The deploy scri
 cd /home/tosh/projects/meade-app
 git switch sandbox
 git pull --ff-only origin sandbox
+```
+
+Before running the deploy script, select the sandbox database using the schema owner’s PostgreSQL connection settings. From the updated checkout, run the migration below. It is safe to repeat. Confirm the sandbox app login has INSERT permission on the new table. If existing default privileges do not cover it, run the grant below in psql as the schema owner, setting `app_role` to the service’s actual `PGUSER`.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f database/migrations/001_document_downloads.sql
+```
+
+```sql
+\prompt 'Sandbox app PGUSER: ' app_role
+GRANT INSERT ON TABLE document_downloads TO :"app_role";
+```
+
+Then deploy as the checkout owner.
+
+```bash
 ./deploy/deploy-sandbox.sh
 systemctl is-active meade-sandbox.service
 curl --fail --silent --show-error http://127.0.0.1:8181/api/ping
@@ -49,4 +67,4 @@ Archive retains bytes indefinitely. Duplicate or interrupted uploads may also le
 
 ## Roll back
 
-Pause staff access during rollback. Preserve the database and files together first. Follow the [previous release and unit procedure](SANDBOX-NODE.md#roll-back). A Blob-backed release needs its original storage settings and Blob data. It cannot read VM-only uploads or enforce the new document archive flag. Keep staff access suspended until those differences have been reconciled or the disk-backed release is restored.
+Rolling back to the previous disk-backed release resumes audit writes to the JSONL file. Retain the database table and the historical file to preserve both periods of audit history. Pause staff access during rollback. Preserve the database and files together first. Follow the [previous release and unit procedure](SANDBOX-NODE.md#roll-back). A Blob-backed release needs its original storage settings and Blob data. It cannot read VM-only uploads or enforce the new document archive flag. Keep staff access suspended until those differences have been reconciled or the disk-backed release is restored.

@@ -48,7 +48,7 @@ async function testDatabaseConnection(): Promise<boolean> {
         );
         const tableNames = tables.recordset.map(t => t.name);
         const expectedTables = [
-            'accounts', 'client_external_ids', 'clients', 'documents', 'encryption_keys',
+            'accounts', 'client_external_ids', 'clients', 'documents', 'document_downloads', 'encryption_keys',
             'holdings', 'investment_transactions', 'items', 'liabilities_credit',
             'liabilities_credit_aprs', 'liabilities_mortgage', 'liabilities_student',
             'link_sessions', 'link_tokens', 'securities', 'transactions', 'webhook_log'

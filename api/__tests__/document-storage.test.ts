@@ -121,7 +121,10 @@ test('download uses the stored path and archive preserves bytes, actor and times
     let clientArchived = false;
     const db = jest.mocked(executeQuery);
     db.mockImplementation(async (sql, params) => {
-        if (sql.includes('UPDATE documents')) {
+        if (sql.includes('INSERT INTO document_downloads')) {
+            expect(sql).toMatch(/\(doc_id, staff_email\) VALUES \(\$1, \$2\)/);
+            expect(params).toEqual([id, email]);
+        } else if (sql.includes('UPDATE documents')) {
             expect(sql).toMatch(/SET is_archived = true, archived_at = now\(\), archived_by = \$2/);
             expect(sql).toContain('WHERE doc_id = $1 AND is_archived = false');
             expect(params).toEqual([id, email]);
@@ -143,8 +146,8 @@ test('download uses the stored path and archive preserves bytes, actor and times
     expect(res.headers.get('content-disposition')).toContain("filename*=UTF-8''" + encodeURIComponent('測試.pdf'));
     expect(res.headers.get('content-type')).toBe('application/pdf');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    const audit = await readFile(path.join(root, '.download-audit.jsonl'), 'utf8');
-    expect(JSON.parse(audit)).toMatchObject({ email, doc_id: id });
+    expect(db).toHaveBeenNthCalledWith(2, expect.stringContaining('INSERT INTO document_downloads'), [id, email]);
+    expect(await readdir(root)).not.toContain('.download-audit.jsonl');
     clientArchived = true;
     expect((await download()).status).toBe(404);
     clientArchived = false;
@@ -153,4 +156,18 @@ test('download uses the stored path and archive preserves bytes, actor and times
     }
     expect((await download()).status).toBe(404);
     expect(await readFile(path.join(root, relative))).toEqual(pdf);
+});
+
+test('an audit insert failure returns an error before sending the attachment', async () => {
+    await storeUpload(relative, Readable.from([pdf]));
+    const db = jest.mocked(executeQuery);
+    db.mockResolvedValueOnce({ recordset: [{ filename: 'test.pdf', blob_path: relative }],
+        recordsets: [], output: {}, rowsAffected: [1] });
+    db.mockRejectedValueOnce(new Error('PostgreSQL query failed'));
+
+    const res = await fetch(base + '/api/documents/' + id + '/download', { headers: signed });
+    expect(db).toHaveBeenNthCalledWith(2, expect.stringContaining('INSERT INTO document_downloads'), [id, email]);
+    expect(res.status).toBe(500);
+    expect(res.headers.get('content-disposition')).toBeNull();
+    expect(await res.json()).toMatchObject({ error: 'Internal server error', correlationId: expect.any(String) });
 });
