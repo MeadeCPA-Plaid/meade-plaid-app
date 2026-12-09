@@ -1267,8 +1267,14 @@ export const ClientDetail: React.FC = () => {
                                         <Box
                                             key={doc.doc_id}
                                             sx={{
-                                                display: 'flex',
-                                                justifyContent: 'space-between',
+                                                display: 'grid',
+                                                gridTemplateColumns: {
+                                                    xs: 'minmax(0, 1fr)',
+                                                    sm: 'minmax(0, 1fr) 170px 110px 90px',
+                                                },
+                                                columnGap: 2,
+                                                rowGap: 0.5,
+                                                justifyItems: { xs: 'start', sm: 'end' },
                                                 alignItems: 'center',
                                                 px: 1.5,
                                                 py: 1,
@@ -1276,8 +1282,10 @@ export const ClientDetail: React.FC = () => {
                                                 bgcolor: 'grey.50',
                                             }}
                                         >
-                                            <Typography variant="body2">{doc.filename}</Typography>
-                                            <Typography variant="caption" color="text.secondary">
+                                            <Typography variant="body2" noWrap sx={{ justifySelf: 'stretch', textAlign: 'left' }}>
+                                                {doc.filename}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary" sx={{ textAlign: { xs: 'left', sm: 'right' } }}>
                                                 {alsoInLabel(doc.also_in_years) && (
                                                     <Box component="span" sx={{ color: 'warning.dark', mr: 1 }}>
                                                         {alsoInLabel(doc.also_in_years)}
