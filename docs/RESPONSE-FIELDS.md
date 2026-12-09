@@ -57,7 +57,7 @@ Upload and download errors, validation failures, and the shared reference-number
 | GET investments | Holdings lose institution_price_datetime, iso_currency_code, unofficial_currency_code, account_name, account_balance. Holding securities lose security_id, plaid_security_id, subtype, fixed_income and unlisted option_contract properties. Investment transactions lose plaid_investment_transaction_id, cancel_transaction_id, iso_currency_code, unofficial_currency_code, account_name and security.security_id. Summary loses total_holdings, total_transactions and total_value. |
 | POST investments/sync/:itemId | success, item_id, holdings, securities, transactions. |
 | GET liabilities | Credit loses credit_liability_id and aprs[].apr_id. Student loses student_liability_id, loan_status_end_date, repayment_plan_description, last_statement_balance, last_payment_amount, last_payment_date. Mortgage loses mortgage_liability_id. |
-| POST upload-url | sasUrl (legacy alias), expiresAt and maxBytes. The currently shipped documents-api reads uploadUrl. A staff member with an older open tab may need to reload before starting an upload. |
+| POST upload-url | sasUrl (legacy alias), expiresAt and maxBytes. The currently shipped documents-api reads uploadUrl. Staff who already have the page open may need to reload it before starting an upload. |
 | POST documents | docId and sameFileInOtherYear.uploadedAt on a new save. The same-year duplicate response retains its original fields. |
 | GET documents | client_uuid, blob_path, file_size, sha256_hash, uploaded_by. |
 | GET documents/:docId | doc_id, client_uuid, tax_year, blob_path, filename, file_size, sha256_hash, uploaded_by, uploaded_at. |
