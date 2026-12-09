@@ -41,7 +41,7 @@ The Plaid user id is not created here; it is created the first time a link is se
 3. If Plaid can't be reached for a bank, the data is still archived; staff see a warning that the bank may still be connected at Plaid.
 4. Archived clients disappear from lists and searches, and their documents can no longer be downloaded.
 
-Success returns "Client and all related data deleted successfully" (the wording is kept from the earlier version). To see what each table does on archive, read the Database tab.
+Success returns "Client and all related data deleted successfully" (the wording is kept from the earlier version). To see what each table does on archive, read [Database](03-database.md#archiving-and-deletion).
 
 ## Re-using an email after delete
 

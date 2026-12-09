@@ -17,7 +17,7 @@ Only a few things are open without staff login, and each is protected another wa
 
 | Path | Why it is open | How it is protected |
 | --- | --- | --- |
-| `/api/plaid/webhook` | Plaid's servers must reach it. | Plaid's signed token, body hash and 5-minute age limit are all checked (see Plaid tab). A Cloudflare rule keeps its firewall from blocking Plaid. |
+| `/api/plaid/webhook` | Plaid's servers must reach it. | Plaid's signed token, body hash and 5-minute age limit are all checked (see [Plaid integration](01-plaid.md#webhooks)). A Cloudflare rule keeps its firewall from blocking Plaid. |
 | `/bank/link-complete` | The client lands here after linking. | It is a static page that shows no data. |
 | `/static/*` | The page's scripts and styles. | Only public build files. |
 | `/api/ping` | Health check. | Returns only `{"ok":true}`. |
@@ -40,7 +40,7 @@ Bank links sent to clients are Plaid's own pages. The client never signs in to t
 - Secret values include: database password, Plaid keys, the upload-link signing key, and the master key file.
 - Settings are loaded when the service starts. A change needs a restart.
 - Each environment has its own set. Sandbox and production share nothing.
-- Names of the settings are in the Hosting tab, values are never written in docs.
+- Names of the settings are in [Hosting](06-hosting.md#settings-the-app-reads-names-only), values are never written in docs.
 - If a secret is ever pasted into chat, email or a commit, treat it as exposed and rotate it.
 
 ## Logs and error messages

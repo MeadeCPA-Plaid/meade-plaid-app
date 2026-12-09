@@ -92,4 +92,4 @@ To see the latest downloads (run by an administrator on the database):
 - **Interrupted or duplicate uploads can leave stray files** on disk that no document row points to. There is no cleanup job.
 - **No per-document history** beyond the download table and the archive fields.
 - **A tax year is needed** before staff can upload, by design.
-- **Backups** must cover both the database and this folder (see Database tab).
+- **Backups** must cover both the database and this folder (see [Database](03-database.md#backups-and-recovery)).

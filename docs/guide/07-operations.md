@@ -42,7 +42,7 @@ After changes to Plaid code, send a test bank link and confirm the bank and its 
 
 ## Backups and restore
 
-See the Database tab for what must be covered. In short:
+See [Database](03-database.md#backups-and-recovery) for what must be covered. In short:
 
 1. Database and document folder, taken together.
 2. The master key stored separately in the vault.

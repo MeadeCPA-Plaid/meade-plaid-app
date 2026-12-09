@@ -1,5 +1,15 @@
 # Meade CPA app: overview
 
+## Contents
+
+1. [Plaid integration](01-plaid.md): linking, webhooks, syncing, categories, re-authentication, errors.
+2. [Client handling](02-clients.md): create, edit, archive.
+3. [Database](03-database.md): tables, encryption keys, archiving, CSV export.
+4. [Document upload](04-documents.md): allowed files, errors, download, delete.
+5. [Security and login](05-security.md).
+6. [Hosting](06-hosting.md): VM and Cloudflare (no secrets).
+7. [Operations](07-operations.md): deploy, roll back, logs, backups.
+
 ## What the app does
 
 An internal tool for Meade CPA staff. It is the intake point for client financial data: it pulls bank transactions, investments and liabilities through Plaid, and gives staff one place to upload and manage client documents. Only staff sign in; clients only use the Plaid link.
@@ -63,22 +73,10 @@ The frontend (React) and the API (Node/Express) are one service, started by syst
 ## Run locally and test
 
 1. Install: `npm install` in `frontend/` and in `api/`.
-2. Add your local settings (database, Plaid sandbox keys, upload signing key, document folder). The names are in the Hosting tab. Never commit them.
+2. Add your local settings (database, Plaid sandbox keys, upload signing key, document folder). The names are in [Hosting](06-hosting.md#settings-the-app-reads-names-only). Never commit them.
 3. In two terminals: `npm start` in `api/` (listens on port 8181) and `npm start` in `frontend/` (opens at localhost:3000).
 4. Test: `npm test` in each folder. Passing means no failures. The API tests include `response-fields.test.ts`, which fails if an endpoint sends a field that is not on the approved list.
 5. Build: `npm run build` in each folder.
-
-## Where to read next
-
-Tabs below this one:
-
-1. Plaid integration: linking, webhooks, syncing, categories, re-authentication, errors.
-2. Client handling: create, edit, archive.
-3. Database: tables, encryption keys, archiving, CSV export.
-4. Document upload: allowed files, errors, download, delete.
-5. Security and login.
-6. Hosting: VM and Cloudflare (no secrets).
-7. Operations: deploy, roll back, logs, backups.
 
 ## Why it is built this way
 
