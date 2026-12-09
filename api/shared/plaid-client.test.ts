@@ -104,6 +104,19 @@ describe('Plaid Client', () => {
     });
 
     describe('createLinkToken options', () => {
+        it('requests 730 days of transactions only for new links', async () => {
+            const { createLinkToken, getPlaidClient } = require('./plaid-client');
+            const linkTokenCreate = jest.spyOn(getPlaidClient(), 'linkTokenCreate')
+                .mockResolvedValue({ data: {} });
+            const options = { clientUserId: 'test-user' };
+
+            await createLinkToken(options);
+            await createLinkToken({ ...options, accessToken: 'test-access-token' });
+
+            expect(linkTokenCreate.mock.calls[0][0]).toHaveProperty('transactions.days_requested', 730);
+            expect(linkTokenCreate.mock.calls[1][0]).not.toHaveProperty('transactions');
+        });
+
         it('should be exported and callable', () => {
             const { createLinkToken } = require('./plaid-client');
             
