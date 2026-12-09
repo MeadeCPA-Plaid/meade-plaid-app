@@ -65,13 +65,12 @@ describe('Plaid Client', () => {
             expect(getWebhookUrl()).toBe('https://custom.webhook.url/api/webhook');
         });
 
-        it('should return default URL if PLAID_WEBHOOK_URL is not set', () => {
+        it('should throw if PLAID_WEBHOOK_URL is not set', () => {
             delete process.env.PLAID_WEBHOOK_URL;
             
             const { getWebhookUrl } = require('./plaid-client');
             
-            expect(getWebhookUrl()).toContain('zealous-stone');
-            expect(getWebhookUrl()).toContain('/api/plaid/webhook');
+            expect(() => getWebhookUrl()).toThrow('PLAID_WEBHOOK_URL is required');
         });
     });
 
@@ -108,6 +107,7 @@ describe('Plaid Client', () => {
             const { createLinkToken, getPlaidClient } = require('./plaid-client');
             const linkTokenCreate = jest.spyOn(getPlaidClient(), 'linkTokenCreate')
                 .mockResolvedValue({ data: {} });
+            process.env.PLAID_WEBHOOK_URL = 'https://example.invalid/api/plaid/webhook';
             const options = { clientUserId: 'test-user' };
 
             await createLinkToken(options);

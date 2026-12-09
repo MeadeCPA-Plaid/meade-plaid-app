@@ -66,6 +66,7 @@ function keys(value: object, fields: string) {
 }
 
 beforeEach(() => query.mockReset());
+afterEach(() => jest.restoreAllMocks());
 
 test('client list and detail have separate field contracts', async () => {
     const list = 'client_id first_name last_name business_name email phone_number account_type item_count items_needing_attention';
@@ -150,10 +151,25 @@ test('link session history', async () => {
 });
 
 test.each([false, true])('hosted link with update mode %s', async update => {
+    jest.replaceProperty(process, 'env', { ...process.env, PLAID_REDIRECT_URI_BASE: 'https://example.invalid' });
     rows({ client_id: 1, plaid_user_id: 'existing' });
     if (update) rows(fixture('item_id'));
     rows();
     keys(await call(link, 'POST', {}, {}, { clientId: 1, itemId: update ? 2 : undefined }), 'hostedLinkUrl expiresAt');
+});
+
+test.each([false, true])('missing redirect base rejects hosted link with update mode %s', async update => {
+    jest.replaceProperty(process, 'env', { ...process.env });
+    delete process.env.PLAID_REDIRECT_URI_BASE;
+    rows({ client_id: 1, plaid_user_id: 'existing' });
+    const ctx: any = { log: Object.assign(jest.fn(), { error: jest.fn() }) };
+    await link(ctx, {
+        method: 'POST',
+        body: { clientId: 1, itemId: update ? 2 : undefined },
+        headers: { origin: 'https://example.invalid', referer: 'https://example.invalid/page' },
+    } as any);
+    expect(ctx.res.status).toBe(500);
+    expect(JSON.stringify(ctx.log.error.mock.calls)).toContain('PLAID_REDIRECT_URI_BASE is required');
 });
 
 test('transactions, pagination, detail, and category actions', async () => {
