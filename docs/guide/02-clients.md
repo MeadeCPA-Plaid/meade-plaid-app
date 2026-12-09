@@ -45,7 +45,7 @@ Success returns "Client and all related data deleted successfully" (the wording 
 
 ## Re-using an email after delete
 
-The app's duplicate-email check only looks at active clients, but the database index `uq_clients_email` covers **all** clients, archived ones included. So creating a new client with a deleted client's email passes the app check and then fails at the database (a generic error). Treat a deleted client's email as unavailable until this is fixed, for example by making the index apply to active clients only. To confirm on sandbox.
+An archived client keeps its email address. Staff can use that address on a new client or assign it to another active client, as long as no active client already uses it. Creating a client with a reused email gives it a new ID and its own records.
 
 ## Limits and gaps
 
@@ -60,4 +60,4 @@ The app's duplicate-email check only looks at active clients, but the database i
 2. Try the same email again and confirm the 409 message.
 3. Edit the client's name and phone; reload and confirm.
 4. Connect a sandbox bank, then delete the client; confirm the client and bank vanish from the app.
-5. Create a new client with the deleted client's email and see whether it works (see above).
+5. Create a new client with the deleted client's email and confirm the new client appears with no bank connections.

@@ -66,6 +66,9 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+const createEmailConflict = 'A client with this email already exists';
+const updateEmailConflict = 'Another client with this email already exists';
+
 /**
  * Main HTTP trigger handler
  */
@@ -131,6 +134,16 @@ const httpTrigger: AzureFunction = async function (
         }
 
     } catch (error) {
+        const pgError = error as { code?: string; constraint?: string } | null;
+        if ((req.method === 'POST' || req.method === 'PUT') && pgError?.code === '23505'
+            && (pgError.constraint === 'uq_clients_email_active' || pgError.constraint === 'uq_clients_email')) {
+            context.res = {
+                status: 409,
+                body: { error: req.method === 'POST' ? createEmailConflict : updateEmailConflict },
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            };
+            return;
+        }
         serverError(context, 'Clients endpoint error', error, corsHeaders);
     }
 };
@@ -342,7 +355,7 @@ async function createClient(context: Context, body: any): Promise<void> {
         context.res = {
             status: 409,
             body: { 
-                error: 'A client with this email already exists',
+                error: createEmailConflict,
                 existing_client_id: existingResult.recordset[0].client_id,
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -429,7 +442,7 @@ async function updateClient(
         if (emailCheck.recordset.length > 0) {
             context.res = {
                 status: 409,
-                body: { error: 'Another client with this email already exists' },
+                body: { error: updateEmailConflict },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
             return;

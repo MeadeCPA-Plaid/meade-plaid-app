@@ -29,9 +29,12 @@ export async function executeQuery<T = any>(query: string, params: unknown[] = [
         };
     } catch (err) {
         // PostgreSQL diagnostics can include the offending input or an entire row.
-        const code = (err as { code?: string }).code;
-        throw new Error(code && /^[0-9A-Z]{5}$/.test(code)
-            ? `PostgreSQL query failed (${code})` : 'PostgreSQL query failed');
+        const { code, constraint } = err as { code?: string; constraint?: string };
+        if (!code || !/^[0-9A-Z]{5}$/.test(code)) {
+            throw new Error('PostgreSQL query failed');
+        }
+        // Only schema metadata is needed to distinguish conflicting unique indexes.
+        throw Object.assign(new Error(`PostgreSQL query failed (${code})`), { code, constraint });
     }
 }
 

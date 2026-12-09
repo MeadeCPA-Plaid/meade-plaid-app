@@ -421,7 +421,7 @@ CREATE INDEX ix_clients_email ON clients (email);
 CREATE INDEX ix_clients_state ON clients (state);
 CREATE INDEX ix_clients_sync_status ON clients (sync_status);
 CREATE UNIQUE INDEX ix_clients_plaid_user_id ON clients (plaid_user_id) WHERE plaid_user_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_clients_email ON clients (email);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_clients_email_active ON clients (email) WHERE is_archived = false;
 CREATE UNIQUE INDEX ix_clients_uq_clients_client_uuid ON clients (client_uuid);
 CREATE INDEX ix_documents_client_uuid ON documents (client_uuid);
 CREATE INDEX ix_documents_sha256 ON documents (sha256_hash);
