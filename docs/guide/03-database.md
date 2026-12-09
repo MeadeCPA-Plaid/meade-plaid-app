@@ -4,6 +4,8 @@
 
 PostgreSQL, one database per environment (sandbox is `meade_sandbox`). The schema for a brand-new database is `database/schema/postgres-draft.sql` (18 tables, 3 views). Changes to an existing database go in `database/migrations/` and are run by hand.
 
+An email must be unique among active clients. Archived clients keep their email. For an existing database, apply `database/migrations/002_client_email_reuse.sql` to replace the old index with `uq_clients_email_active`. It checks only rows where `is_archived = false`. Restoring the old index requires all stored emails to be unique again, including those on archived rows.
+
 | Table | What it holds |
 | --- | --- |
 | `clients` | One row per client: name, email, phone, business, state, fiscal year, tax-rate settings, sync status, archive flags. |
@@ -121,6 +123,6 @@ What a good backup must cover:
 - **Documents have only a single archive record**, not a full event history (upload, download, delete). Downloads are logged; deletions are on the document row.
 - **`webhook_log`, `link_sessions` and `link_tokens` grow without limit.** There is no cleanup job.
 - **Backups are not in place.**
-- **Migrations are applied by hand**, and there is no automatic version tracking. The folder currently holds one migration (`001_document_downloads.sql`).
+- **Migrations are applied by hand**, and there is no automatic version tracking.
 - **`client_external_ids`** exists but nothing uses it.
 - **Tax-rate columns** on `clients` are stored but not sent to the browser.
