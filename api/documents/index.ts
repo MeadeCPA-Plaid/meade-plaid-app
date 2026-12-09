@@ -221,8 +221,12 @@ const httpTrigger: AzureFunction = async function (
                 status: 200,
                 body: {
                     duplicate: true,
-                    existingDoc: existing.recordset[0],
                     message: 'This file was already uploaded for this client and tax year',
+                    existingDoc: {
+                        doc_id: existing.recordset[0].doc_id,
+                        filename: existing.recordset[0].filename,
+                        uploaded_at: existing.recordset[0].uploaded_at,
+                    },
                 },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
@@ -240,7 +244,6 @@ const httpTrigger: AzureFunction = async function (
             ? {
                   taxYear: otherYear.recordset[0].tax_year,
                   filename: otherYear.recordset[0].filename,
-                  uploadedAt: otherYear.recordset[0].uploaded_at,
               }
             : undefined;
 
@@ -271,7 +274,7 @@ const httpTrigger: AzureFunction = async function (
 
         ctx.res = {
             status: 201,
-            body: { docId: body.docId, message: 'Document recorded successfully', sameFileInOtherYear },
+            body: { message: 'Document recorded successfully', sameFileInOtherYear },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
     }
@@ -297,8 +300,7 @@ const httpTrigger: AzureFunction = async function (
         // checksum ("2022,2023"), worked out here so nothing extra is stored. It looks at
         // every year, even when taxYear narrows the list.
         let query = `
-            SELECT d.doc_id, d.client_uuid, d.tax_year, d.blob_path, d.filename,
-                   d.file_size, d.sha256_hash, d.uploaded_by, d.uploaded_at,
+            SELECT d.doc_id, d.tax_year, d.filename, d.uploaded_at,
                    (SELECT string_agg(y.tax_year::text, ',' ORDER BY y.tax_year)
                       FROM (SELECT DISTINCT o.tax_year FROM documents o
                              WHERE o.client_uuid = d.client_uuid
@@ -334,9 +336,12 @@ const httpTrigger: AzureFunction = async function (
         ctx.res = {
             status: 200,
             body: {
-                documents: result.recordset.map(({ also_in_years, ...doc }) => ({
-                    ...doc,
-                    also_in_years: parseYearList(also_in_years),
+                documents: result.recordset.map(doc => ({
+                    doc_id: doc.doc_id,
+                    tax_year: doc.tax_year,
+                    filename: doc.filename,
+                    uploaded_at: doc.uploaded_at,
+                    also_in_years: parseYearList(doc.also_in_years),
                 })),
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -356,8 +361,7 @@ const httpTrigger: AzureFunction = async function (
             return;
         }
         const result = await executeQuery<DocumentRecord>(
-            `SELECT doc_id, client_uuid, tax_year, blob_path, filename,
-                    file_size, sha256_hash, uploaded_by, uploaded_at
+            `SELECT doc_id
              FROM documents
              WHERE doc_id = $1 AND is_archived = false
                AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = documents.client_uuid AND c.is_archived = false)`,
@@ -375,7 +379,7 @@ const httpTrigger: AzureFunction = async function (
 
         ctx.res = {
             status: 200,
-            body: result.recordset[0],
+            body: {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
     }

@@ -105,13 +105,11 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             await clientsHandler(context, createMockRequest({ method: 'DELETE', params: { id: '5' } }) as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.deleted.items).toBe(3);
-            expect(context.res?.body.deleted.accounts).toBe(6);
-            expect(context.res?.body.deleted.transactions).toBe(60);
+            expect(JSON.parse(JSON.stringify(context.res?.body))).toEqual({ message: 'Client and all related data deleted successfully' });
             expect(ran(/UPDATE clients SET is_archived = true/)).toBe(true);
             expect(ran(/UPDATE items SET is_archived = true/)).toBe(true);
             expect(ran(/UPDATE accounts SET is_active = false/)).toBe(true);
-            expect(ran(/UPDATE transactions t SET is_archived = true/)).toBe(true);
+            expect(sqlCalls().filter(q => /UPDATE transactions t SET is_archived = true/.test(q))).toHaveLength(3);
             // holdings, investment transactions and liabilities go with each item
             expect(archiveInvestmentsForItem).toHaveBeenCalledTimes(3);
             expect(archiveLiabilitiesForItem).toHaveBeenCalledTimes(3);
@@ -124,9 +122,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             await clientsHandler(context, createMockRequest({ method: 'DELETE', params: { id: '99' } }) as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.deleted.items).toBe(0);
-            expect(context.res?.body.deleted.accounts).toBe(0);
-            expect(context.res?.body.deleted.transactions).toBe(0);
+            expect(JSON.parse(JSON.stringify(context.res?.body))).toEqual({ message: 'Client and all related data deleted successfully' });
             expect(ran(/UPDATE clients SET is_archived = true/)).toBe(true);
             expect(ran(/UPDATE items/)).toBe(false);
             expect(mockItemRemove).not.toHaveBeenCalled();
@@ -139,8 +135,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             await clientsHandler(context, createMockRequest({ method: 'DELETE', params: { id: '7' } }) as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.deleted).toMatchObject({ items: 3, accounts: 6, transactions: 60 });
-            expect(context.res?.body.message).toContain('deleted successfully');
+            expect(JSON.parse(JSON.stringify(context.res?.body))).toEqual({ message: 'Client and all related data deleted successfully' });
             // every bank is disconnected at Plaid
             expect(mockItemRemove).toHaveBeenCalledTimes(3);
         });
@@ -154,8 +149,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             await itemsHandler(context, createMockRequest({ method: 'DELETE', params: { id: '30' } }) as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.deleted.accounts).toBe(3);
-            expect(context.res?.body.deleted.transactions).toBe(15);
+            expect(JSON.parse(JSON.stringify(context.res?.body))).toEqual({ message: 'Item and all related data deleted successfully' });
             expect(ran(/UPDATE items SET is_archived = true/)).toBe(true);
             expect(archiveInvestmentsForItem).toHaveBeenCalledWith(30, 'item_archived');
             expect(archiveLiabilitiesForItem).toHaveBeenCalledWith(30, 'item_archived');
@@ -185,8 +179,7 @@ describe('Database Cascade Tests - Soft Delete Operations', () => {
             await itemsHandler(context, createMockRequest({ method: 'DELETE', params: { id: '25' } }) as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.deleted.accounts).toBe(1);
-            expect(context.res?.body.deleted.transactions).toBe(0);
+            expect(JSON.parse(JSON.stringify(context.res?.body))).toEqual({ message: 'Item and all related data deleted successfully' });
             expect(context.log.warn).toHaveBeenCalledWith(expect.stringContaining('Could not archive transactions'));
         });
     });

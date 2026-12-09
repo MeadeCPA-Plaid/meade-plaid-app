@@ -75,8 +75,8 @@ export async function getTransactions(
  */
 export async function getTransaction(
     transactionId: number
-): Promise<TransactionWithDetails> {
-    return fetchApi<TransactionWithDetails>(`/transactions/${transactionId}`);
+): Promise<Record<string, never>> {
+    return fetchApi<Record<string, never>>(`/transactions/${transactionId}`);
 }
 
 /**
@@ -216,13 +216,7 @@ export interface CategorizeTransactionRequest {
 /**
  * Response from categorize endpoint
  */
-export interface CategorizeTransactionResponse {
-    success: boolean;
-    transaction_id: number;
-    primary_category: string;
-    detailed_category: string;
-    manually_verified: boolean;
-}
+export type CategorizeTransactionResponse = Record<string, never>;
 
 /**
  * Manually categorize a transaction

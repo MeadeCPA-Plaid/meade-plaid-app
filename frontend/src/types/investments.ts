@@ -54,12 +54,9 @@ export interface OptionContract {
  * Security data - information about a specific security
  */
 export interface Security {
-    security_id: number;
-    plaid_security_id: string;
     ticker_symbol: string | null;
     name: string | null;
     type: SecurityType | null;
-    subtype: SecuritySubtype | null;
     is_cash_equivalent: boolean;
     close_price: number | null;
     close_price_as_of: string | null;
@@ -81,16 +78,11 @@ export interface InvestmentHolding {
     quantity: number;
     institution_price: number;
     institution_price_as_of: string | null;
-    institution_price_datetime: string | null;
     institution_value: number;
     cost_basis: number | null;
-    iso_currency_code: string | null;
-    unofficial_currency_code: string | null;
     vested_quantity: number | null;
     vested_value: number | null;
     security: Security;
-    account_name: string;
-    account_balance: number | null;
 }
 
 // ============================================================================
@@ -116,7 +108,6 @@ export type InvestmentTransactionSubtype =
     | string;
 
 export interface TransactionSecurity {
-    security_id: number;
     ticker_symbol: string | null;
     name: string | null;
     type: string | null;
@@ -128,7 +119,6 @@ export interface TransactionSecurity {
 export interface InvestmentTransaction {
     investment_transaction_id: number;
     account_id: number;
-    plaid_investment_transaction_id: string;
     transaction_date: string;
     name: string | null;
     transaction_type: InvestmentTransactionType;
@@ -137,11 +127,7 @@ export interface InvestmentTransaction {
     price: number | null;
     quantity: number | null;
     fees: number | null;
-    cancel_transaction_id: string | null;
-    iso_currency_code: string | null;
-    unofficial_currency_code: string | null;
     security: TransactionSecurity | null;
-    account_name: string;
 }
 
 // ============================================================================
@@ -157,7 +143,6 @@ export interface InvestmentsSummary {
 export interface InvestmentsResponse {
     holdings: InvestmentHolding[];
     transactions: InvestmentTransaction[];
-    summary: InvestmentsSummary;
 }
 
 // ============================================================================

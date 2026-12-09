@@ -35,18 +35,18 @@ import {
     Refresh,
     CheckCircle,
 } from '@mui/icons-material';
-import { Client, Item, CreateLinkTokenResponse } from '../types/plaid';
+import { ClientContact, Item, CreateLinkTokenResponse } from '../types/plaid';
 import { createLinkToken, getClientDisplayName } from '../services/api';
 
 interface SendLinkDialogProps {
     open: boolean;
     onClose: () => void;
     /** Pre-selected client (for update mode or when opened from client detail) */
-    client?: Client | null;
+    client?: ClientContact | null;
     /** Pre-selected item (triggers update mode) */
     item?: Item | null;
     /** List of clients for selection dropdown (new connection mode) */
-    clients?: Client[];
+    clients?: ClientContact[];
     /** Callback when link is successfully created */
     onLinkCreated?: (response: CreateLinkTokenResponse) => void;
 }
@@ -62,7 +62,7 @@ export const SendLinkDialog: React.FC<SendLinkDialogProps> = ({
     onLinkCreated,
 }) => {
     const [state, setState] = useState<DialogState>('form');
-    const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+    const [selectedClient, setSelectedClient] = useState<ClientContact | null>(null);
     const [linkResponse, setLinkResponse] = useState<CreateLinkTokenResponse | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);

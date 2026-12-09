@@ -94,7 +94,7 @@ const httpTrigger: AzureFunction = async function (
         const docId = randomUUID();
         const blobPath = buildBlobPath(body.clientUuid, taxYear, docId, body.filename);
 
-        const { uploadUrl, expiresAt } = generateUploadUrl(blobPath);
+        const { uploadUrl } = generateUploadUrl(blobPath);
 
         context.log(`Issued upload URL for client ${body.clientUuid}, doc ${docId}`);
 
@@ -104,10 +104,7 @@ const httpTrigger: AzureFunction = async function (
                 docId,
                 blobPath,
                 uploadUrl,
-                sasUrl: uploadUrl, // Existing browser bundles still read this field.
-                expiresAt: expiresAt.toISOString(),
                 taxYear,
-                maxBytes,
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };

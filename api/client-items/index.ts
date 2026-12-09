@@ -51,12 +51,6 @@ interface AccountRecord {
     last_updated_datetime: string | null;
 }
 
-/**
- * Item with nested accounts for response
- */
-interface ItemWithAccounts extends ItemRecord {
-    accounts: AccountRecord[];
-}
 
 const httpTrigger: AzureFunction = async function (
     context: Context,
@@ -121,9 +115,7 @@ const httpTrigger: AzureFunction = async function (
         const itemsResult = await executeQuery<ItemRecord>(
             `SELECT 
                 item_id,
-                client_id,
                 plaid_item_id,
-                institution_id,
                 institution_name,
                 status,
                 last_error_code,
@@ -131,9 +123,7 @@ const httpTrigger: AzureFunction = async function (
                 consent_expiration_time,
                 has_sync_updates,
                 transactions_last_successful_update,
-                created_at,
-                updated_at,
-                is_archived
+                created_at
             FROM items
             WHERE client_id = $1 AND is_archived = false
             ORDER BY created_at DESC NULLS LAST`,
@@ -156,18 +146,14 @@ const httpTrigger: AzureFunction = async function (
             `SELECT 
                 account_id,
                 item_id,
-                plaid_account_id,
                 account_name,
                 official_name,
                 account_type,
                 account_subtype,
                 current_balance,
-                available_balance,
-                credit_limit,
-                is_active,
-                last_updated_datetime
+                available_balance
             FROM accounts
-            WHERE item_id = ANY($1::integer[])
+            WHERE item_id = ANY($1::integer[]) AND is_active = true
             ORDER BY account_type, account_name NULLS FIRST`,
             [itemIds]
         );
@@ -181,9 +167,26 @@ const httpTrigger: AzureFunction = async function (
         }
 
         // Build response with nested accounts
-        const itemsWithAccounts: ItemWithAccounts[] = itemsResult.recordset.map(item => ({
-            ...item,
-            accounts: accountsByItem.get(item.item_id) || [],
+        const itemsWithAccounts = itemsResult.recordset.map(item => ({
+            item_id: item.item_id,
+            institution_name: item.institution_name,
+            status: item.status,
+            last_error_code: item.last_error_code,
+            last_error_message: item.last_error_message,
+            consent_expiration_time: item.consent_expiration_time,
+            has_sync_updates: item.has_sync_updates,
+            transactions_last_successful_update: item.transactions_last_successful_update,
+            created_at: item.created_at,
+            plaid_item_id: item.plaid_item_id?.slice(0, 12),
+            accounts: (accountsByItem.get(item.item_id) || []).map(account => ({
+                account_id: account.account_id,
+                account_name: account.account_name,
+                official_name: account.official_name,
+                account_type: account.account_type,
+                account_subtype: account.account_subtype,
+                current_balance: account.current_balance,
+                available_balance: account.available_balance,
+            })),
         }));
 
         context.res = {

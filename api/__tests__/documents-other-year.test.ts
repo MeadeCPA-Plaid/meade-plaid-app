@@ -60,7 +60,7 @@ describe('POST /api/documents with the same file in another year', () => {
         database({ otherYear: [{ tax_year: 2022, filename: 'w2-old.pdf', uploaded_at: '2026-01-01T00:00:00Z' }] });
         const context = await call();
         expect(context.res.status).toBe(201);
-        expect(context.res.body.sameFileInOtherYear).toEqual({ taxYear: 2022, filename: 'w2-old.pdf', uploadedAt: '2026-01-01T00:00:00Z' });
+        expect(context.res.body).toEqual({ message: 'Document recorded successfully', sameFileInOtherYear: { taxYear: 2022, filename: 'w2-old.pdf' } });
         expect(inserted()).toBe(true);
     });
 
@@ -68,14 +68,14 @@ describe('POST /api/documents with the same file in another year', () => {
         database({});
         const context = await call();
         expect(context.res.status).toBe(201);
-        expect(context.res.body.sameFileInOtherYear).toBeUndefined();
+        expect(JSON.parse(JSON.stringify(context.res.body))).toEqual({ message: 'Document recorded successfully' });
         expect(inserted()).toBe(true);
     });
 
     it('still blocks a match in the same year', async () => {
         database({ sameYear: [{ doc_id: 'x', filename: 'w2.pdf', uploaded_at: '2026-11-01T00:00:00Z' }] });
         const context = await call();
-        expect(context.res.body.duplicate).toBe(true);
+        expect(context.res.body).toEqual({ message: 'This file was already uploaded for this client and tax year', duplicate: true, existingDoc: { doc_id: 'x', filename: 'w2.pdf', uploaded_at: '2026-11-01T00:00:00Z' } });
         expect(inserted()).toBe(false);
     });
 });

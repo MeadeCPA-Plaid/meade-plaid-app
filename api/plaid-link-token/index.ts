@@ -91,7 +91,7 @@ const httpTrigger: AzureFunction = async function (
 
         // Fetch client from database (now includes plaid_user_id)
         const clientResult = await executeQuery<ClientRecord>(
-            `SELECT client_id, first_name, last_name, email, phone_number, plaid_user_id
+            `SELECT client_id, email, phone_number, plaid_user_id
              FROM clients
              WHERE client_id = $1`,
             [clientId]
@@ -189,12 +189,7 @@ const httpTrigger: AzureFunction = async function (
                 status: 200,
                 body: {
                     hostedLinkUrl: linkResponse.hosted_link_url,
-                    linkToken: linkResponse.link_token,
                     expiresAt: linkResponse.expiration,
-                    clientName: `${client.first_name} ${client.last_name}`,
-                    isUpdateMode: true,
-                    multiItemEnabled: false,
-                    accountSelectionEnabled: true,
                 },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
@@ -285,13 +280,7 @@ const httpTrigger: AzureFunction = async function (
             status: 200,
             body: {
                 hostedLinkUrl: linkResponse.hosted_link_url,
-                linkToken: linkResponse.link_token,
                 expiresAt: linkResponse.expiration,
-                clientName: `${client.first_name} ${client.last_name}`,
-                isUpdateMode: false,
-                multiItemEnabled: !!plaidUserId,
-                plaidUserId: plaidUserId,
-                accountSelectionEnabled: true,
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };

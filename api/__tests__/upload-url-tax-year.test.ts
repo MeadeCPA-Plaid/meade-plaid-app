@@ -38,6 +38,7 @@ describe('POST /api/upload-url tax year', () => {
     it('uses exactly the year sent, in the response and the storage path', async () => {
         const res = await run({ clientUuid: CLIENT, filename: 'w2.pdf', taxYear: 2024, fileSize: 1000 });
         expect(res.status).toBe(200);
+        expect(Object.keys(res.body).sort()).toEqual(['blobPath', 'docId', 'taxYear', 'uploadUrl']);
         expect(res.body.taxYear).toBe(2024);
         expect(res.body.blobPath).toMatch(new RegExp(`^clients/${CLIENT}/2024/`));
     });

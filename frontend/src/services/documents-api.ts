@@ -42,19 +42,15 @@ async function errorFromResponse(response: Response): Promise<UploadError> {
 
 export interface DocumentRecord {
     doc_id: string;
-    client_uuid: string;
     tax_year: number;
-    blob_path: string;
     filename: string;
-    file_size: number;
-    sha256_hash: string;
-    uploaded_by: string;
     uploaded_at: string;
     /** Other tax years in which this client has the same file (same checksum), oldest first */
     also_in_years?: number[];
 }
 
 export interface UploadResult {
+    message: string;
     docId: string;
     filename: string;
     duplicate: boolean;
@@ -62,7 +58,7 @@ export interface UploadResult {
     existingFilename?: string;
     existingUploadedAt?: string;
     /** The same file is already filed under a different tax year (it was still saved) */
-    sameFileInOtherYear?: { taxYear: number; filename: string; uploadedAt: string };
+    sameFileInOtherYear?: { taxYear: number; filename: string };
 }
 
 export interface UploadFailure {
@@ -148,6 +144,7 @@ export async function uploadDocument(
     const result = await confirmResponse.json();
 
     return {
+        message: result.message,
         docId: result.duplicate ? result.existingDoc.doc_id : docId,
         filename: file.name,
         duplicate: !!result.duplicate,

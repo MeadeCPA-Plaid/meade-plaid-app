@@ -188,13 +188,7 @@ async function categorizeTransaction(
 
     context.res = {
         status: 200,
-        body: {
-            success: true,
-            transaction_id: transactionId,
-            primary_category,
-            detailed_category,
-            manually_verified: true,
-        },
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -228,8 +222,6 @@ async function verifyTransaction(
         return;
     }
 
-    const tx = existing.recordset[0];
-
     // Mark as verified (use Plaid category as manual if not already set)
     await executeQuery(
         `UPDATE transactions
@@ -246,13 +238,7 @@ async function verifyTransaction(
 
     context.res = {
         status: 200,
-        body: {
-            success: true,
-            transaction_id: transactionId,
-            primary_category: tx.plaid_primary_category,
-            detailed_category: tx.plaid_detailed_category,
-            manually_verified: true,
-        },
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -268,13 +254,7 @@ async function getTransaction(
 
     const result = await executeQuery<TransactionWithDetails>(
         `SELECT 
-            t.*,
-            a.account_name,
-            a.account_type,
-            a.account_subtype,
-            a.item_id,
-            i.institution_name,
-            i.client_id
+            t.transaction_id
         FROM transactions t
         JOIN accounts a ON t.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
@@ -294,7 +274,7 @@ async function getTransaction(
 
     context.res = {
         status: 200,
-        body: result.recordset[0],
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -381,37 +361,21 @@ async function listTransactions(
     const result = await executeQuery<TransactionWithDetails>(
         `SELECT 
             t.transaction_id,
-            t.account_id,
-            t.plaid_transaction_id,
             t.transaction_date,
-            t.transaction_datetime,
-            t.posted_date,
-            t.authorized_date,
             t.merchant_name,
             t.original_description,
             t.merchant_logo_url,
-            t.merchant_website,
             t.amount,
-            t.iso_currency_code,
-            t.payment_channel,
             t.pending,
+            t.payment_channel,
             t.is_transfer,
-            t.transaction_status,
             t.plaid_primary_category,
             t.plaid_detailed_category,
             t.plaid_confidence_score,
             t.category_verified,
             t.manually_verified,
             t.manual_primary_category,
-            t.manual_detailed_category,
-            t.created_at,
-            t.updated_at,
-            a.account_name,
-            a.account_type,
-            a.account_subtype,
-            a.item_id,
-            i.institution_name,
-            i.client_id
+            t.manual_detailed_category
         FROM transactions t
         JOIN accounts a ON t.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
@@ -424,13 +388,25 @@ async function listTransactions(
     context.res = {
         status: 200,
         body: {
-            transactions: result.recordset,
-            pagination: {
-                total,
-                limit,
-                offset,
-                hasMore: offset + result.recordset.length < total,
-            },
+            transactions: result.recordset.map(transaction => ({
+                transaction_id: transaction.transaction_id,
+                transaction_date: transaction.transaction_date,
+                merchant_name: transaction.merchant_name,
+                original_description: transaction.original_description,
+                merchant_logo_url: transaction.merchant_logo_url,
+                amount: transaction.amount,
+                pending: transaction.pending,
+                payment_channel: transaction.payment_channel,
+                is_transfer: transaction.is_transfer,
+                plaid_primary_category: transaction.plaid_primary_category,
+                plaid_detailed_category: transaction.plaid_detailed_category,
+                plaid_confidence_score: transaction.plaid_confidence_score,
+                category_verified: transaction.category_verified,
+                manually_verified: transaction.manually_verified,
+                manual_primary_category: transaction.manual_primary_category,
+                manual_detailed_category: transaction.manual_detailed_category,
+            })),
+            pagination: { total },
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
