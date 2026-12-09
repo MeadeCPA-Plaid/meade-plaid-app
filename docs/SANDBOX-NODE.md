@@ -21,14 +21,16 @@ The script runs both builds, installs the API's production dependencies in a tem
 
 The unit sets `PORT=8181`, `ALLOWED_ORIGIN=https://test.meadecpa.tax` for browser responses, and `NODE_OPTIONS=--experimental-global-webcrypto` for Node 18. Systemd reads optional overrides from `/etc/meade-sandbox/app.env`. Leave these three values as supplied for this VM.
 
-Before deployment, add both settings to the sandbox service's environment file at `/etc/meade-sandbox/app.env`. Keep its existing permissions and other settings. The service reads this file at restart.
+Before deployment, enter the following required settings in the sandbox service's environment file at `/etc/meade-sandbox/app.env`. Keep its existing permissions and other settings. The service reads this file at restart.
 
 | Setting | Meaning |
 | --- | --- |
 | `CF_ACCESS_TEAM_DOMAIN` | The Cloudflare Zero Trust team hostname alone, without a scheme or path. The API uses this host to verify the token issuer and fetch signing keys over HTTPS. |
 | `CF_ACCESS_AUD` | The application audience (AUD) tag from the sandbox Access application's settings. It identifies the application the token must be issued for. |
+| `PLAID_WEBHOOK_URL` | Full public HTTPS URL for the sandbox webhook, including `/api/plaid/webhook`. |
+| `PLAID_REDIRECT_URI_BASE` | Public HTTPS origin of the sandbox site, without a trailing slash. The app appends `/bank/link-complete` for both Plaid redirects. Register that return URL in Plaid. |
 
-Missing settings cause protected API calls to return 401. The service needs outbound HTTPS access to the team hostname. The handlers continue to use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and the document storage and existing Plaid settings.
+Missing Cloudflare Access settings cause protected API calls to return 401. The service needs outbound HTTPS access to the team hostname. The handlers continue to use the [sandbox PostgreSQL settings](SANDBOX-POSTGRES.md) and the document storage and existing Plaid settings.
 
 In the Cloudflare dashboard, confirm the staff Access application covers `test.meadecpa.tax` with its existing Entra policy. Keep anonymous access scoped to `/api/ping`, `/api/plaid/webhook`, `/bank/link-complete`, `/access-denied` and the built frontend assets those pages load under `/static/`. Keep the existing tunnel destination. Plaid still verifies the webhook signature in the app. To add staff, grant the person access through the Entra group or policy used by the sandbox Access application. The app takes their identity from the verified token.
 

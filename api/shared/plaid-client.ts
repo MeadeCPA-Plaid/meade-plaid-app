@@ -88,8 +88,9 @@ export function getPlaidClient(): PlaidApi {
  * Get the webhook URL for Plaid callbacks
  */
 export function getWebhookUrl(): string {
-    return process.env.PLAID_WEBHOOK_URL || 
-        'https://zealous-stone-091bace10.2.azurestaticapps.net/api/plaid/webhook';
+    const url = process.env.PLAID_WEBHOOK_URL?.trim();
+    if (!url) throw new Error('PLAID_WEBHOOK_URL is required');
+    return url;
 }
 
 // ============================================================

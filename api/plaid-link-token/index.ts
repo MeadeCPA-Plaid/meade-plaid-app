@@ -109,6 +109,12 @@ const httpTrigger: AzureFunction = async function (
         const client = clientResult.recordset[0];
         context.log(`Found client ${clientId}`);
 
+        // Both OAuth and Hosted Link completion use the configured return page.
+        const baseUrl = process.env.PLAID_REDIRECT_URI_BASE?.trim();
+        if (!baseUrl) throw new Error('PLAID_REDIRECT_URI_BASE is required');
+        const redirectUri = `${baseUrl}/bank/link-complete`;
+        context.log('Using redirect_uri (OAuth)');
+
         // Determine if this is update mode
         const isUpdateMode = !!itemId;
 
@@ -141,21 +147,6 @@ const httpTrigger: AzureFunction = async function (
             // Decrypt the access token for update mode
             const accessToken = await decrypt(item.access_token, item.access_token_key_id);
 
-            // Construct redirect URIs for OAuth banks
-            // Both redirect_uri and completion_redirect_uri are needed
-            // We use PLAID_REDIRECT_URI_BASE env var if set, otherwise try to detect from request headers.
-            const baseUrl = process.env.PLAID_REDIRECT_URI_BASE ||
-                            req.headers['origin'] || 
-                            req.headers['referer']?.replace(/\/[^\/]*$/, '') ||
-                            'https://zealous-stone-091bace10.2.azurestaticapps.net';
-            
-            // OAuth redirect (must match Plaid Dashboard "Allowed redirect URIs" EXACTLY)
-            const redirectUri = `${baseUrl}/bank/link-complete`;
-            
-            // Hosted Link completion redirect
-            const completionRedirectUri = `${baseUrl}/bank/link-complete`;
-        context.log('Using redirect_uri (OAuth)');
-
             // Create UPDATE MODE link token (single-item, no multi-item)
             const linkResponse = await createLinkToken({
                 clientUserId: String(client.client_id),
@@ -163,7 +154,7 @@ const httpTrigger: AzureFunction = async function (
                 email: client.email,
                 accessToken, // This triggers update mode
                 redirectUri,  // REQUIRED for OAuth banks! Must be in Plaid Dashboard.
-                completionRedirectUri,  // End-of-session redirect
+                completionRedirectUri: redirectUri,
                 accountSelectionEnabled: true,
                 // NOTE: No plaidUserId for update mode - single item only
             });
@@ -232,33 +223,13 @@ const httpTrigger: AzureFunction = async function (
         }
 
         // Step 2: Create link token with multi-item enabled (if we have plaidUserId)
-        // 
-        // IMPORTANT: TWO DIFFERENT REDIRECT URIs are needed for OAuth banks:
-        // 1. redirect_uri (TOP LEVEL) - OAuth mid-flow redirect, MUST be registered in Plaid Dashboard
-        // 2. completion_redirect_uri (in hosted_link) - End-of-session redirect, does NOT need registration
-        //
-        // Without redirect_uri, OAuth banks show "Connectivity not supported" error!
-        //
-        // We use PLAID_REDIRECT_URI_BASE env var if set, otherwise try to detect from request headers.
-        const baseUrl = process.env.PLAID_REDIRECT_URI_BASE ||
-                        req.headers['origin'] || 
-                        req.headers['referer']?.replace(/\/[^\/]*$/, '') ||
-                        'https://zealous-stone-091bace10.2.azurestaticapps.net';
-        
-        // OAuth redirect (must match Plaid Dashboard "Allowed redirect URIs" EXACTLY)
-        const redirectUri = `${baseUrl}/bank/link-complete`;
-        
-        // Hosted Link completion redirect (where user goes after entire flow)
-        const completionRedirectUri = `${baseUrl}/bank/link-complete`;
-        context.log('Using redirect_uri (OAuth)');
-        
         const linkResponse = await createLinkToken({
             clientUserId: String(client.client_id),
             phoneNumber: client.phone_number || undefined,
             email: client.email,
             plaidUserId: plaidUserId || undefined,  // Enable multi-item if available
             redirectUri,  // REQUIRED for OAuth banks! Must be in Plaid Dashboard.
-            completionRedirectUri,  // End-of-session redirect
+            completionRedirectUri: redirectUri,
             // No accessToken = new link, not update mode
             accountSelectionEnabled: true,
         });
