@@ -8,7 +8,7 @@ Meade CPA staff use this internal app to collect client financial data and manag
 - Send bank connection or reconnection links and track their status.
 - Review accounts, balances, investments, and liabilities. Sync bank data and categorize or verify transactions.
 - Upload, download, and archive client documents by tax year.
-- Export one client's financial data as a ZIP of CSV files for manual import into TaxDome. Uploaded documents stay in the app.
+- Export one client's financial data as a ZIP of CSV files. Uploaded documents stay in the app.
 
 ## Tech stack
 
