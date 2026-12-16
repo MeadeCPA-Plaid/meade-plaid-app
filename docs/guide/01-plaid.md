@@ -67,8 +67,6 @@ Plaid's transfer categories are used to flag transfers so they are not counted a
 - **Verified** is “yes” when Category is present and either staff marked the transaction verified or Plaid's confidence score is at least 0.99 (Plaid VERY_HIGH). A missing score cannot verify a row. Otherwise the value is “no”.
 - **Manually Verified** is “yes” when a manual primary category is present or staff marked the transaction verified. Otherwise it is “no”.
 
-The legacy `final_category` column is unused for categorization.
-
 ## Re-authentication
 
 When a bank login stops working, the item's status changes from `active` and the badge on the client screen shows it needs attention.
