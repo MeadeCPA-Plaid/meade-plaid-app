@@ -2,7 +2,7 @@
 
 ## Deploy and roll back
 
-**Deploy** (as the checkout owner on the VM):
+**Sandbox deploy** (as the checkout owner on the sandbox VM):
 
 1. `cd` to the checkout, `git switch sandbox`, then `git pull --ff-only origin sandbox`.
 2. If the change includes a database migration, run it first (see below).
@@ -17,12 +17,19 @@ Then give the app's database user any permission the new table needs. Migrations
 
 **Roll back:** each deploy keeps the previous release and the previous service file. To go back, point the live release link at the previous release, restore the previous service file and restart the service. The step-by-step version is in `docs/SANDBOX-NODE.md`. If a migration was applied, it stays; the old code ignores a new table. *To confirm: run a rollback once on sandbox and time it.*
 
+## Production deployment
+
+1. On the separate production VM, switch the checkout to `main` and run `git pull --ff-only origin main`. Apply any required migration separately to the production database.
+2. Before the first deploy, have the administrator generate a fresh 32-byte, base64-encoded master key once at `/etc/meade-production/master.key` using the no-overwrite procedure in the [master key guide](../MASTER-KEY.md). Use owner and group `root:meade-production`, mode `0640`, and keep a separate copy in the vault. Set `MASTER_KEY_FILE` to that path in `/etc/meade-production/app.env`.
+3. Confirm the production placeholder unit, `meade-production-placeholder.service`, is installed for the script to disable at handoff. From the clean checkout, run `./deploy/deploy-production.sh`. Check `systemctl is-active meade-production` and sign in at `https://plaid.meadecpa.tax`.
+4. Before the first bank link on an empty production database, run the guide’s data key provisioning command once from `/opt/meade-production/app/api` as `meade-production`, with its protected production settings loaded. Verify that the stored envelope for `plaid_access_token_v1` is 61 bytes. On later deploys, reuse the existing keys.
+
 ## Check it is healthy
 
 On the VM:
 
 - `systemctl is-active meade-sandbox` should say `active`.
-- `curl -s http://127.0.0.1:8181/api/ping` should return `{"ok":true}`.
+- Request `/api/ping` on loopback port 8181. It should return `{"ok":true}`.
 
 In the browser:
 

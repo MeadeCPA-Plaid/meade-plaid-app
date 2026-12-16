@@ -1,0 +1,24 @@
+[Unit]
+Description=Meade CPA production web application
+After=network.target
+Conflicts=meade-production-placeholder.service
+After=meade-production-placeholder.service
+
+[Service]
+User=meade-production
+Group=meade-production
+Environment=PORT=8181
+Environment=ALLOWED_ORIGIN=https://plaid.meadecpa.tax
+Environment=DOCUMENT_STORAGE_DIR=/var/lib/meade-production/files
+Environment=NODE_OPTIONS=--experimental-global-webcrypto
+EnvironmentFile=-/etc/meade-production/app.env
+ExecStart=/usr/bin/node /opt/meade-production/app/api/server.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/meade-production/files
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
