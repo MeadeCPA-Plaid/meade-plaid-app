@@ -90,7 +90,9 @@ Staff can download everything the app holds for one client as a ZIP. The endpoin
 
 The ZIP is named after the client (for example `Tim_OBrien_export.zip`).
 
-**Transactions columns** include date, name, merchant, amount, currency, pending, the Plaid categories and the manual category.
+The columns in `transactions.csv` are Account ID, Account Name, Date, Merchant, Description, Amount, Currency, Pending, Category, Detailed Category, Verified, and Manually Verified.
+
+The export and the Transactions screen derive category from the manual and Plaid columns. No application code writes to `final_category`.
 
 **What is not in the export**
 

@@ -277,7 +277,7 @@ export function calculateTransactionStats(
         
         // Count uncategorized
         if (!tx.category_verified && 
-            (tx.plaid_confidence_score === null || tx.plaid_confidence_score < 0.7)) {
+            (tx.plaid_confidence_score === null || Number(tx.plaid_confidence_score) < 0.7)) {
             uncategorizedCount++;
         }
         

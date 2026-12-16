@@ -27,7 +27,7 @@ export interface TransactionRecord {
     is_transfer: boolean;
     plaid_primary_category: string | null;
     plaid_detailed_category: string | null;
-    plaid_confidence_score: number | null; // 0.00 to 1.00
+    plaid_confidence_score: number | string | null; // 0.00 to 1.00
     category_verified: boolean;      // True if HIGH/VERY_HIGH confidence OR manually verified
     manually_verified: boolean;      // True ONLY if CPA manually verified/changed
     manual_primary_category: string | null;   // CPA override (raw Plaid format)
@@ -190,13 +190,13 @@ export function formatTransactionAmount(amount: number, currencyCode = 'USD'): s
 
 /**
  * Check if a transaction needs CPA review based on confidence score
- * HIGH (>=0.80) and VERY_HIGH (>=0.95) don't need review
+ * Scores at or above HIGH don't need review
  */
 export function needsCategoryReview(
-    confidenceScore: number | null,
+    confidenceScore: TransactionRecord['plaid_confidence_score'],
     categoryVerified: boolean
 ): boolean {
     if (categoryVerified) return false;
     if (confidenceScore === null) return true;
-    return confidenceScore < 0.80; // Below HIGH threshold
+    return Number(confidenceScore) < 0.80; // Below HIGH threshold
 }

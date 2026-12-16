@@ -16,6 +16,10 @@ Staff manage clients from the Clients list (search box, status filter) and a cli
 
 The list can be searched by name, email or business name (case-insensitive) and filtered by sync status. Each row shows a bank-status summary: a client needs attention when any of its banks is `login_required`, `needs_update` or `error`.
 
+## Reviewing transactions
+
+On the client detail screen, expand a bank account to see its transactions. A green check means the category is verified. Hover over the check to see “Manually verified” or “Verified by Plaid (very high confidence)”. A caution sign means the category needs review. Click the category to review it. Saving a staff pick immediately verifies the row and overrides Plaid’s category. See the [categorization rule](01-plaid.md#categorization).
+
 ## Creating
 
 `POST /api/clients` from the Create Client dialog.

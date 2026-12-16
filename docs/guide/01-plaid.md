@@ -61,9 +61,13 @@ Every transaction keeps Plaid's own category (`plaid_primary_category`, `plaid_d
 - **Set a category** (`PUT /api/transactions/{id}`): saves a manual primary and detailed category, and marks the transaction verified.
 - **Verify as-is:** accepts Plaid's category; the manual category is filled from Plaid's and the transaction is marked verified.
 
-Plaid's transfer categories are used to flag transfers so they are not counted as spending. The CSV export includes both the Plaid category and the manual category.
+Plaid's transfer categories are used to flag transfers so they are not counted as spending.
 
-To confirm: the `final_category` column (default `not_verified`) is exported as "Category" but the category and verify actions above do not write to it. Check where it is meant to be set before relying on the exported Category column.
+- **Category** and **Detailed Category** each use the staff pick when present, even at Plaid's highest confidence. Each falls back to the corresponding Plaid category and is blank if neither exists.
+- **Verified** is “yes” when Category is present and either staff marked the transaction verified or Plaid's confidence score is at least 0.99 (Plaid VERY_HIGH). A missing score cannot verify a row. Otherwise the value is “no”.
+- **Manually Verified** is “yes” when a manual primary category is present or staff marked the transaction verified. Otherwise it is “no”.
+
+The legacy `final_category` column is unused for categorization.
 
 ## Re-authentication
 
