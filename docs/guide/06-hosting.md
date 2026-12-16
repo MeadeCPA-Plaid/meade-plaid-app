@@ -2,7 +2,7 @@
 
 ## The pieces
 
-This page describes the setup without any secrets, addresses or account identifiers.
+This page describes the setup without secrets or account identifiers.
 
 | Piece | What it does |
 | --- | --- |
@@ -19,7 +19,7 @@ This page describes the setup without any secrets, addresses or account identifi
 
 ## Cloudflare: the approach
 
-- **A tunnel route** points each public hostname at the app's local port on the VM. Sandbox uses `test.meadecpa.tax`. Production will use a different hostname that is still to be decided.
+- **A tunnel route** points each public hostname at the app's local port on the VM. The production route for `plaid.meadecpa.tax` targets loopback port 8181 on the separate production VM.
 - **Access, two applications per hostname.**
   1. The main application requires a Microsoft work-account sign-in for the whole site.
   2. A second application, with a *bypass* policy, covers only the public paths: the Plaid webhook, the link-complete page and the static files.
@@ -34,7 +34,7 @@ This page describes the setup without any secrets, addresses or account identifi
 - **Settings file:** a protected file in `/etc`, readable only by the service account, loaded by systemd.
 - **Data folder:** the document folder and master key live outside the release folders so a deploy never touches them.
 - **systemd unit:** starts the app after the network is up, restarts it if it crashes, and limits what it can write to (hardened settings: no new privileges, private temp, read-only system, home hidden).
-- **Listening address:** the app only listens on the VM's local address. Sandbox uses port 8181.
+- **Listening address:** the app only listens on the VM's local address. Both VMs use port 8181.
 - **Docker:** other projects on the same VM (including a database server) run in containers. Do not touch containers that are not Meade CPA sandbox or production.
 
 ## Settings the app reads (names only)
@@ -52,7 +52,7 @@ This page describes the setup without any secrets, addresses or account identifi
 | `UPLOAD_MAX_BYTES`, `UPLOAD_ALLOWED_EXTENSIONS` | Upload limits (optional). |
 | `PORT`, `ALLOWED_ORIGIN`, `NODE_OPTIONS` | Set in the systemd unit, not the settings file. |
 
-Values are never written down here.
+Keep secret values in the protected settings file.
 
 ## Deploying from GitHub
 
@@ -77,18 +77,18 @@ Nothing deploys automatically when code is merged. A person runs the script.
 
 **Ask Jacob first**
 
-1. The production hostname (not `app.meadecpa.tax`), added to the tunnel.
+1. The tunnel route for `plaid.meadecpa.tax` on the production VM.
 2. A `meade_production` database with its own app user and sudo for Toshi. Consider its own container.
 3. A spot in his vault for the production master key.
 4. Backups for the database and the document folder together, and a test restore.
 
 **Build the environment (mirror sandbox)**
 
-1. A separate service account and folders for production.
+1. Use the `meade-production` account and group for `meade-production.service`. Keep releases under `/opt/meade-production` and data under `/var/lib/meade-production`. Create its private `files` subfolder, owned by the service account, for document writes.
 2. Create the database from `database/schema/postgres-draft.sql` (it already includes every table). Fresh passwords.
-3. Create a production master key and put a copy in the vault. Create the production settings file (database, Cloudflare names, upload signing key, Plaid production keys, `PLAID_ENV=production`, webhook and redirect addresses).
-4. Add `deploy-production.sh` and a production service file with its own port, folder names and `ALLOWED_ORIGIN`. Deploy from `main`.
-5. Create the wrapped data key for Plaid tokens (once). Check it is 61 bytes.
+3. Create a production master key and put a copy in the vault. Create `/etc/meade-production/app.env` with production settings (database, Cloudflare names, upload signing key, Plaid production keys, `PLAID_ENV=production`, webhook and redirect addresses).
+4. Deploy from a clean `main` checkout using `./deploy/deploy-production.sh`. The unit sets `ALLOWED_ORIGIN=https://plaid.meadecpa.tax`.
+5. Create the wrapped data key for Plaid tokens (once). Check it is 61 bytes. Follow the [production key steps](07-operations.md#production-deployment).
 
 **Cloudflare**
 
