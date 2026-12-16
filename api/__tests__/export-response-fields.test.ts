@@ -26,7 +26,7 @@ test('ZIP entries use fixed CSV headers and preserve sandbox account and bank vi
     expect(headers).toEqual({
         'client_info.csv': 'First Name,Last Name,Business Name,Email,Phone Number,Account Type,State,Fiscal Year Start,Federal Tax Rate,State Tax Rate,Self-Employment Tax Rate,Income Type',
         'accounts.csv': 'Account ID,Account Name,Official Name,Type,Subtype,Mask (Last 4),Current Balance,Available Balance,Credit Limit,Status',
-        'transactions.csv': 'Account ID,Account Name,Date,Merchant,Description,Amount,Currency,Pending,Category,Manual Category',
+        'transactions.csv': 'Account ID,Account Name,Date,Merchant,Description,Amount,Currency,Pending,Category,Detailed Category,Verified,Manually Verified',
         'liabilities_credit.csv': 'Account ID,Account Name,Overdue,Last Payment Amount,Last Payment Date,Last Statement Balance,Last Statement Date,Minimum Payment,Next Payment Due',
         'liabilities_credit_aprs.csv': 'Account ID,Account Name,APR Type,APR %,Balance Subject to APR,Interest Charge Amount',
         'liabilities_student.csv': 'Account ID,Account Name,Loan Name,Origination Date,Original Principal,Interest Rate,Status,Outstanding Interest,Last Statement Balance,Last Statement Date,Overdue,Last Payment Amount,Last Payment Date,Next Payment Due',

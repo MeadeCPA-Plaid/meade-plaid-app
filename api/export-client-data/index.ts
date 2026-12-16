@@ -21,6 +21,7 @@ import { requireAuth } from '../shared/auth';
 import { executeQuery } from '../shared/database';
 import { toCsv, sanitizeFilename } from '../shared/csv-export';
 import { allowOriginHeader } from '../shared/http';
+import { getTransactionCategory } from '../shared/transaction-category';
 import { redact } from '../shared/safe-log';
 
 const { ZipArchive } = require('archiver');
@@ -160,7 +161,9 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             // Transactions — one query per item, matches this codebase's existing per-item pattern
             const transactionsResult = await executeQuery(
                 `SELECT t.account_id, a.account_name, t.transaction_date, t.merchant_name, t.original_description,
-                        t.amount, t.iso_currency_code, t.pending, t.final_category, t.manual_primary_category
+                        t.amount, t.iso_currency_code, t.pending,
+                        t.manual_primary_category, t.plaid_primary_category, t.manual_detailed_category,
+                        t.plaid_detailed_category, t.manually_verified, t.plaid_confidence_score
                  FROM transactions t
                  JOIN accounts a ON t.account_id = a.account_id
                  WHERE a.item_id = $1 AND t.is_removed = false AND t.is_archived = false
@@ -168,8 +171,9 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                 [item.item_id]
             );
             if (transactionsResult.recordset.length > 0) {
+                const rows = transactionsResult.recordset.map(row => ({ ...row, ...getTransactionCategory(row) }));
                 archive.append(
-                    toCsv(transactionsResult.recordset, [
+                    toCsv(rows, [
                         { key: 'account_id', header: 'Account ID' },
                         { key: 'account_name', header: 'Account Name' },
                         { key: 'transaction_date', header: 'Date' },
@@ -178,8 +182,10 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
                         { key: 'amount', header: 'Amount' },
                         { key: 'iso_currency_code', header: 'Currency' },
                         { key: 'pending', header: 'Pending' },
-                        { key: 'final_category', header: 'Category' },
-                        { key: 'manual_primary_category', header: 'Manual Category' },
+                        { key: 'category', header: 'Category' },
+                        { key: 'detailedCategory', header: 'Detailed Category' },
+                        { key: 'verified', header: 'Verified' },
+                        { key: 'manuallyVerified', header: 'Manually Verified' },
                     ]),
                     { name: `${folderName}/transactions.csv` }
                 );
