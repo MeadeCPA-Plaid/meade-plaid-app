@@ -374,7 +374,6 @@ CREATE TABLE transactions (
   plaid_detailed_category varchar(100),
   plaid_confidence_score numeric(5,4),
   category_verified boolean DEFAULT false,
-  final_category varchar(100) DEFAULT 'not_verified',
   processed_into_ledger boolean DEFAULT false,
   updated_since_process boolean DEFAULT false,
   sync_status varchar(50) DEFAULT 'not_ready',
