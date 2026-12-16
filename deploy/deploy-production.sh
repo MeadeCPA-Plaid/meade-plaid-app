@@ -58,7 +58,7 @@ elif [[ -e app ]]; then
 fi
 mv -Tf "$release.next" app
 echo "Activating $release (rollback reference)"
-systemctl disable --now meade-production-placeholder.service
+systemctl disable --now meade-production-placeholder.service || true
 systemctl enable meade-production.service
 systemctl restart meade-production
 INSTALL
