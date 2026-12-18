@@ -114,6 +114,17 @@ const httpTrigger: AzureFunction = async function (
         const plaidClient = getPlaidClient();
         const result = await syncInvestmentsForItem(plaidClient, itemId, accessToken, context);
 
+        if (result.error === 'PRODUCTS_NOT_SUPPORTED' ||
+            result.error === 'ADDITIONAL_CONSENT_REQUIRED' ||
+            result.error === 'PRODUCT_NOT_READY') {
+            context.res = {
+                status: 200,
+                body: { available: false, message: 'Investment data is not available.', code: result.error },
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            };
+            return;
+        }
+
         if (!result.success) {
             context.res = {
                 status: 500,

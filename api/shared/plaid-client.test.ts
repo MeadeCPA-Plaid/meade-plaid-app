@@ -74,6 +74,31 @@ describe('Plaid Client', () => {
         });
     });
 
+    describe('optional products for new links', () => {
+        it.each([
+            [undefined, ['liabilities', 'investments'], false],
+            ['liabilities', ['liabilities'], false],
+            ['', [], false],
+            ['unknown,liabilities', ['liabilities'], true],
+        ] as const)('uses the configured products for %p', async (setting, expected, shouldWarn) => {
+            if (setting === undefined) delete process.env.PLAID_OPTIONAL_PRODUCTS;
+            else process.env.PLAID_OPTIONAL_PRODUCTS = setting;
+            process.env.PLAID_WEBHOOK_URL = 'https://example.invalid/webhook';
+            const { createLinkToken, getPlaidClient } = require('./plaid-client');
+            const create = jest.spyOn(getPlaidClient(), 'linkTokenCreate').mockResolvedValue({ data: {} });
+            const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                await createLinkToken({ clientUserId: '1' });
+                expect(create).toHaveBeenCalledWith(expect.objectContaining({
+                    products: ['transactions'], optional_products: expected,
+                }));
+                expect(warn).toHaveBeenCalledTimes(shouldWarn ? 1 : 0);
+            } finally {
+                jest.restoreAllMocks();
+            }
+        });
+    });
+
     describe('sandbox functions', () => {
         it('sandboxCreatePublicToken should throw in non-sandbox environment', async () => {
             process.env.PLAID_ENV = 'production';

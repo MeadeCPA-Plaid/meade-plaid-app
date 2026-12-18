@@ -10,6 +10,7 @@
  * @module Components/InvestmentCards
  */
 
+import { isInvestmentAccount } from '../services/investments-api';
 import React, { useState } from 'react';
 import {
     Box,
@@ -749,7 +750,7 @@ export function InvestmentCard({
     }
     
     // If not an investment account and no data, don't show anything
-    if (!isLoading && !investmentsData && accountType !== 'investment') {
+    if (!isLoading && !investmentsData && !isInvestmentAccount(accountType ?? '')) {
         return null;
     }
     
@@ -767,7 +768,7 @@ export function InvestmentCard({
     // If no data
     if (!investmentsData || (investmentsData.holdings.length === 0 && investmentsData.transactions.length === 0)) {
         // If it's an investment account type, show unavailable message
-        if (accountType === 'investment') {
+        if (isInvestmentAccount(accountType ?? '')) {
             return <InvestmentsUnavailable errorCode={investmentsErrorCode} />;
         }
         return null;
