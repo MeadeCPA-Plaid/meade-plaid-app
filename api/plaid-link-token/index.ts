@@ -91,10 +91,10 @@ const httpTrigger: AzureFunction = async function (
 
         // Fetch client from database (now includes plaid_user_id)
         const clientResult = await executeQuery<ClientRecord>(
-            `SELECT client_id, first_name, last_name, email, phone_number, plaid_user_id
+            `SELECT client_id, email, phone_number, plaid_user_id
              FROM clients
-             WHERE client_id = @clientId`,
-            { clientId }
+             WHERE client_id = $1`,
+            [clientId]
         );
 
         if (clientResult.recordset.length === 0) {
@@ -109,6 +109,12 @@ const httpTrigger: AzureFunction = async function (
         const client = clientResult.recordset[0];
         context.log(`Found client ${clientId}`);
 
+        // Both OAuth and Hosted Link completion use the configured return page.
+        const baseUrl = process.env.PLAID_REDIRECT_URI_BASE?.trim();
+        if (!baseUrl) throw new Error('PLAID_REDIRECT_URI_BASE is required');
+        const redirectUri = `${baseUrl}/bank/link-complete`;
+        context.log('Using redirect_uri (OAuth)');
+
         // Determine if this is update mode
         const isUpdateMode = !!itemId;
 
@@ -122,8 +128,8 @@ const httpTrigger: AzureFunction = async function (
             const itemResult = await executeQuery<ItemRecord>(
                 `SELECT item_id, client_id, access_token, access_token_key_id, institution_name
                  FROM items
-                 WHERE item_id = @itemId AND client_id = @clientId`,
-                { itemId, clientId }
+                 WHERE item_id = $1 AND client_id = $2`,
+                [itemId, clientId]
             );
 
             if (itemResult.recordset.length === 0) {
@@ -141,21 +147,6 @@ const httpTrigger: AzureFunction = async function (
             // Decrypt the access token for update mode
             const accessToken = await decrypt(item.access_token, item.access_token_key_id);
 
-            // Construct redirect URIs for OAuth banks
-            // Both redirect_uri and completion_redirect_uri are needed
-            // We use PLAID_REDIRECT_URI_BASE env var if set, otherwise try to detect from request headers.
-            const baseUrl = process.env.PLAID_REDIRECT_URI_BASE ||
-                            req.headers['origin'] || 
-                            req.headers['referer']?.replace(/\/[^\/]*$/, '') ||
-                            'https://zealous-stone-091bace10.2.azurestaticapps.net';
-            
-            // OAuth redirect (must match Plaid Dashboard "Allowed redirect URIs" EXACTLY)
-            const redirectUri = `${baseUrl}/bank/link-complete`;
-            
-            // Hosted Link completion redirect
-            const completionRedirectUri = `${baseUrl}/bank/link-complete`;
-        context.log('Using redirect_uri (OAuth)');
-
             // Create UPDATE MODE link token (single-item, no multi-item)
             const linkResponse = await createLinkToken({
                 clientUserId: String(client.client_id),
@@ -163,7 +154,7 @@ const httpTrigger: AzureFunction = async function (
                 email: client.email,
                 accessToken, // This triggers update mode
                 redirectUri,  // REQUIRED for OAuth banks! Must be in Plaid Dashboard.
-                completionRedirectUri,  // End-of-session redirect
+                completionRedirectUri: redirectUri,
                 accountSelectionEnabled: true,
                 // NOTE: No plaidUserId for update mode - single item only
             });
@@ -173,13 +164,13 @@ const httpTrigger: AzureFunction = async function (
             // Save link token to database
             await executeQuery(
                 `INSERT INTO link_tokens (link_token, client_id, hosted_link_url, expires_at, status)
-                 VALUES (@linkToken, @clientId, @hostedUrl, @expiresAt, 'pending')`,
-                {
-                    linkToken: linkResponse.link_token,
-                    clientId: client.client_id,
-                    hostedUrl: linkResponse.hosted_link_url,
-                    expiresAt: linkResponse.expiration,
-                }
+                 VALUES ($1, $2, $3, $4, 'pending')`,
+                [
+                    linkResponse.link_token,
+                    client.client_id,
+                    linkResponse.hosted_link_url,
+                    linkResponse.expiration,
+                ]
             );
 
             context.log(`Link token saved to database`);
@@ -189,12 +180,7 @@ const httpTrigger: AzureFunction = async function (
                 status: 200,
                 body: {
                     hostedLinkUrl: linkResponse.hosted_link_url,
-                    linkToken: linkResponse.link_token,
                     expiresAt: linkResponse.expiration,
-                    clientName: `${client.first_name} ${client.last_name}`,
-                    isUpdateMode: true,
-                    multiItemEnabled: false,
-                    accountSelectionEnabled: true,
                 },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
@@ -221,8 +207,8 @@ const httpTrigger: AzureFunction = async function (
                 
                 // Save the plaid_user_id to the clients table
                 await executeQuery(
-                    `UPDATE clients SET plaid_user_id = @plaidUserId WHERE client_id = @clientId`,
-                    { plaidUserId, clientId }
+                    `UPDATE clients SET plaid_user_id = $1 WHERE client_id = $2`,
+                    [plaidUserId, clientId]
                 );
                 
                 context.log(`Saved plaid_user_id to clients table`);
@@ -237,33 +223,13 @@ const httpTrigger: AzureFunction = async function (
         }
 
         // Step 2: Create link token with multi-item enabled (if we have plaidUserId)
-        // 
-        // IMPORTANT: TWO DIFFERENT REDIRECT URIs are needed for OAuth banks:
-        // 1. redirect_uri (TOP LEVEL) - OAuth mid-flow redirect, MUST be registered in Plaid Dashboard
-        // 2. completion_redirect_uri (in hosted_link) - End-of-session redirect, does NOT need registration
-        //
-        // Without redirect_uri, OAuth banks show "Connectivity not supported" error!
-        //
-        // We use PLAID_REDIRECT_URI_BASE env var if set, otherwise try to detect from request headers.
-        const baseUrl = process.env.PLAID_REDIRECT_URI_BASE ||
-                        req.headers['origin'] || 
-                        req.headers['referer']?.replace(/\/[^\/]*$/, '') ||
-                        'https://zealous-stone-091bace10.2.azurestaticapps.net';
-        
-        // OAuth redirect (must match Plaid Dashboard "Allowed redirect URIs" EXACTLY)
-        const redirectUri = `${baseUrl}/bank/link-complete`;
-        
-        // Hosted Link completion redirect (where user goes after entire flow)
-        const completionRedirectUri = `${baseUrl}/bank/link-complete`;
-        context.log('Using redirect_uri (OAuth)');
-        
         const linkResponse = await createLinkToken({
             clientUserId: String(client.client_id),
             phoneNumber: client.phone_number || undefined,
             email: client.email,
             plaidUserId: plaidUserId || undefined,  // Enable multi-item if available
             redirectUri,  // REQUIRED for OAuth banks! Must be in Plaid Dashboard.
-            completionRedirectUri,  // End-of-session redirect
+            completionRedirectUri: redirectUri,
             // No accessToken = new link, not update mode
             accountSelectionEnabled: true,
         });
@@ -274,13 +240,8 @@ const httpTrigger: AzureFunction = async function (
         // Save link token to database
         await executeQuery(
             `INSERT INTO link_tokens (link_token, client_id, hosted_link_url, expires_at, status)
-             VALUES (@linkToken, @clientId, @hostedUrl, @expiresAt, 'pending')`,
-            {
-                linkToken: linkResponse.link_token,
-                clientId: client.client_id,
-                hostedUrl: linkResponse.hosted_link_url,
-                expiresAt: linkResponse.expiration,
-            }
+             VALUES ($1, $2, $3, $4, 'pending')`,
+            [linkResponse.link_token, client.client_id, linkResponse.hosted_link_url, linkResponse.expiration]
         );
 
         context.log(`Link token saved to database`);
@@ -290,13 +251,7 @@ const httpTrigger: AzureFunction = async function (
             status: 200,
             body: {
                 hostedLinkUrl: linkResponse.hosted_link_url,
-                linkToken: linkResponse.link_token,
                 expiresAt: linkResponse.expiration,
-                clientName: `${client.first_name} ${client.last_name}`,
-                isUpdateMode: false,
-                multiItemEnabled: !!plaidUserId,
-                plaidUserId: plaidUserId,
-                accountSelectionEnabled: true,
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };

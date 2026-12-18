@@ -65,13 +65,12 @@ describe('Plaid Client', () => {
             expect(getWebhookUrl()).toBe('https://custom.webhook.url/api/webhook');
         });
 
-        it('should return default URL if PLAID_WEBHOOK_URL is not set', () => {
+        it('should throw if PLAID_WEBHOOK_URL is not set', () => {
             delete process.env.PLAID_WEBHOOK_URL;
             
             const { getWebhookUrl } = require('./plaid-client');
             
-            expect(getWebhookUrl()).toContain('zealous-stone');
-            expect(getWebhookUrl()).toContain('/api/plaid/webhook');
+            expect(() => getWebhookUrl()).toThrow('PLAID_WEBHOOK_URL is required');
         });
     });
 
@@ -104,6 +103,20 @@ describe('Plaid Client', () => {
     });
 
     describe('createLinkToken options', () => {
+        it('requests 730 days of transactions only for new links', async () => {
+            const { createLinkToken, getPlaidClient } = require('./plaid-client');
+            const linkTokenCreate = jest.spyOn(getPlaidClient(), 'linkTokenCreate')
+                .mockResolvedValue({ data: {} });
+            process.env.PLAID_WEBHOOK_URL = 'https://example.invalid/api/plaid/webhook';
+            const options = { clientUserId: 'test-user' };
+
+            await createLinkToken(options);
+            await createLinkToken({ ...options, accessToken: 'test-access-token' });
+
+            expect(linkTokenCreate.mock.calls[0][0]).toHaveProperty('transactions.days_requested', 730);
+            expect(linkTokenCreate.mock.calls[1][0]).not.toHaveProperty('transactions');
+        });
+
         it('should be exported and callable', () => {
             const { createLinkToken } = require('./plaid-client');
             

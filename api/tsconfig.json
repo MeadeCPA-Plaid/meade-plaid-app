@@ -10,6 +10,7 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
+    "allowJs": true,
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
@@ -22,8 +23,9 @@
     "noUnusedParameters": true
   },
   "include": [
-    "**/*.ts"
-, "ping/index.js"  ],
+    "**/*.ts",
+    "ping/index.js"
+  ],
   "exclude": [
     "node_modules",
     "dist"

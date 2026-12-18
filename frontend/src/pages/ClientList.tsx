@@ -43,7 +43,7 @@ import {
     Business,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { Client, ClientWithAlerts } from '../types/plaid';
+import { ClientContact, ClientWithAlerts } from '../types/plaid';
 import { getClients, getClientDisplayName } from '../services/api';
 import { SendLinkDialog } from '../Components/SendLinkDialog';
 import { CreateClientDialog } from '../Components/CreateClientDialog';
@@ -65,7 +65,7 @@ export const ClientList: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [showOnlyIssues, setShowOnlyIssues] = useState(false);
     const [sendLinkDialogOpen, setSendLinkDialogOpen] = useState(false);
-    const [selectedClientForLink, setSelectedClientForLink] = useState<Client | null>(null);
+    const [selectedClientForLink, setSelectedClientForLink] = useState<ClientContact | null>(null);
     const [createClientDialogOpen, setCreateClientDialogOpen] = useState(false);
 
     const fetchClients = async () => {
@@ -121,7 +121,7 @@ export const ClientList: React.FC = () => {
         navigate(`/bank/clients/${clientId}`);
     };
 
-    const handleSendLink = (client: Client) => {
+    const handleSendLink = (client: ClientContact) => {
         setSelectedClientForLink(client);
         setSendLinkDialogOpen(true);
     };

@@ -159,8 +159,8 @@ async function categorizeTransaction(
 
     // Validate transaction exists
     const existing = await executeQuery<{ transaction_id: number }>(
-        `SELECT transaction_id FROM transactions WHERE transaction_id = @transactionId AND is_archived = 0`,
-        { transactionId }
+        `SELECT transaction_id FROM transactions WHERE transaction_id = $1 AND is_archived = false`,
+        [transactionId]
     );
 
     if (existing.recordset.length === 0) {
@@ -175,30 +175,20 @@ async function categorizeTransaction(
     // Update transaction with manual category
     await executeQuery(
         `UPDATE transactions
-         SET manual_primary_category = @primaryCategory,
-             manual_detailed_category = @detailedCategory,
-             category_verified = 1,
-             manually_verified = 1,
-             updated_at = GETDATE()
-         WHERE transaction_id = @transactionId`,
-        {
-            transactionId,
-            primaryCategory: primary_category,
-            detailedCategory: detailed_category,
-        }
+         SET manual_primary_category = $1,
+             manual_detailed_category = $2,
+             category_verified = true,
+             manually_verified = true,
+             updated_at = now()
+         WHERE transaction_id = $3`,
+        [primary_category, detailed_category, transactionId]
     );
 
     context.log(`Transaction ${transactionId} categorized: ${primary_category} / ${detailed_category}`);
 
     context.res = {
         status: 200,
-        body: {
-            success: true,
-            transaction_id: transactionId,
-            primary_category,
-            detailed_category,
-            manually_verified: true,
-        },
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -219,8 +209,8 @@ async function verifyTransaction(
         plaid_detailed_category: string | null;
     }>(
         `SELECT transaction_id, plaid_primary_category, plaid_detailed_category 
-         FROM transactions WHERE transaction_id = @transactionId AND is_archived = 0`,
-        { transactionId }
+         FROM transactions WHERE transaction_id = $1 AND is_archived = false`,
+        [transactionId]
     );
 
     if (existing.recordset.length === 0) {
@@ -232,31 +222,23 @@ async function verifyTransaction(
         return;
     }
 
-    const tx = existing.recordset[0];
-
     // Mark as verified (use Plaid category as manual if not already set)
     await executeQuery(
         `UPDATE transactions
-         SET category_verified = 1,
-             manually_verified = 1,
+         SET category_verified = true,
+             manually_verified = true,
              manual_primary_category = COALESCE(manual_primary_category, plaid_primary_category),
              manual_detailed_category = COALESCE(manual_detailed_category, plaid_detailed_category),
-             updated_at = GETDATE()
-         WHERE transaction_id = @transactionId`,
-        { transactionId }
+             updated_at = now()
+         WHERE transaction_id = $1`,
+        [transactionId]
     );
 
     context.log(`Transaction ${transactionId} verified`);
 
     context.res = {
         status: 200,
-        body: {
-            success: true,
-            transaction_id: transactionId,
-            primary_category: tx.plaid_primary_category,
-            detailed_category: tx.plaid_detailed_category,
-            manually_verified: true,
-        },
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -272,19 +254,13 @@ async function getTransaction(
 
     const result = await executeQuery<TransactionWithDetails>(
         `SELECT 
-            t.*,
-            a.account_name,
-            a.account_type,
-            a.account_subtype,
-            a.item_id,
-            i.institution_name,
-            i.client_id
+            t.transaction_id
         FROM transactions t
         JOIN accounts a ON t.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
-        WHERE t.transaction_id = @transactionId
-          AND t.is_archived = 0`,
-        { transactionId }
+        WHERE t.transaction_id = $1
+          AND t.is_archived = false`,
+        [transactionId]
     );
 
     if (result.recordset.length === 0) {
@@ -298,7 +274,7 @@ async function getTransaction(
 
     context.res = {
         status: 200,
-        body: result.recordset[0],
+        body: {},
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -326,44 +302,37 @@ async function listTransactions(
 
     // Build dynamic query
     const conditions: string[] = [
-        't.is_archived = 0',
-        't.is_removed = 0',
+        't.is_archived = false',
+        't.is_removed = false',
     ];
-    const params: Record<string, any> = { limit, offset };
+    const params: unknown[] = [];
 
     if (accountId) {
-        conditions.push('t.account_id = @accountId');
-        params.accountId = accountId;
+        conditions.push(`t.account_id = $${params.push(accountId)}`);
     }
 
     if (itemId) {
-        conditions.push('a.item_id = @itemId');
-        params.itemId = itemId;
+        conditions.push(`a.item_id = $${params.push(itemId)}`);
     }
 
     if (clientId) {
-        conditions.push('i.client_id = @clientId');
-        params.clientId = clientId;
+        conditions.push(`i.client_id = $${params.push(clientId)}`);
     }
 
     if (startDate) {
-        conditions.push('t.transaction_date >= @startDate');
-        params.startDate = startDate;
+        conditions.push(`t.transaction_date >= $${params.push(startDate)}`);
     }
 
     if (endDate) {
-        conditions.push('t.transaction_date <= @endDate');
-        params.endDate = endDate;
+        conditions.push(`t.transaction_date <= $${params.push(endDate)}`);
     }
 
     if (pendingFilter !== undefined) {
-        conditions.push('t.pending = @pending');
-        params.pending = pendingFilter === 'true';
+        conditions.push(`t.pending = $${params.push(pendingFilter === 'true')}`);
     }
 
     if (isTransferFilter !== undefined) {
-        conditions.push('t.is_transfer = @isTransfer');
-        params.isTransfer = isTransferFilter === 'true';
+        conditions.push(`t.is_transfer = $${params.push(isTransferFilter === 'true')}`);
     }
 
     if (uncategorizedOnly) {
@@ -371,7 +340,7 @@ async function listTransactions(
         // - category_verified is false AND
         // - confidence score is below HIGH threshold (< 0.80)
         conditions.push(
-            '(t.category_verified = 0 AND (t.plaid_confidence_score IS NULL OR t.plaid_confidence_score < 0.80))'
+            '(t.category_verified = false AND (t.plaid_confidence_score IS NULL OR t.plaid_confidence_score < 0.80))'
         );
     }
 
@@ -379,7 +348,7 @@ async function listTransactions(
 
     // Get total count
     const countResult = await executeQuery<{ total: number }>(
-        `SELECT COUNT(*) as total
+        `SELECT COUNT(*)::integer as total
          FROM transactions t
          JOIN accounts a ON t.account_id = a.account_id
          JOIN items i ON a.item_id = i.item_id
@@ -392,57 +361,52 @@ async function listTransactions(
     const result = await executeQuery<TransactionWithDetails>(
         `SELECT 
             t.transaction_id,
-            t.account_id,
-            t.plaid_transaction_id,
             t.transaction_date,
-            t.transaction_datetime,
-            t.posted_date,
-            t.authorized_date,
             t.merchant_name,
             t.original_description,
             t.merchant_logo_url,
-            t.merchant_website,
             t.amount,
-            t.iso_currency_code,
-            t.payment_channel,
             t.pending,
+            t.payment_channel,
             t.is_transfer,
-            t.transaction_status,
             t.plaid_primary_category,
             t.plaid_detailed_category,
             t.plaid_confidence_score,
             t.category_verified,
             t.manually_verified,
             t.manual_primary_category,
-            t.manual_detailed_category,
-            t.created_at,
-            t.updated_at,
-            a.account_name,
-            a.account_type,
-            a.account_subtype,
-            a.item_id,
-            i.institution_name,
-            i.client_id
+            t.manual_detailed_category
         FROM transactions t
         JOIN accounts a ON t.account_id = a.account_id
         JOIN items i ON a.item_id = i.item_id
         WHERE ${whereClause}
-        ORDER BY t.transaction_date DESC, t.created_at DESC
-        OFFSET @offset ROWS
-        FETCH NEXT @limit ROWS ONLY`,
-        params
+        ORDER BY t.transaction_date DESC, t.created_at DESC NULLS LAST
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset]
     );
 
     context.res = {
         status: 200,
         body: {
-            transactions: result.recordset,
-            pagination: {
-                total,
-                limit,
-                offset,
-                hasMore: offset + result.recordset.length < total,
-            },
+            transactions: result.recordset.map(transaction => ({
+                transaction_id: transaction.transaction_id,
+                transaction_date: transaction.transaction_date,
+                merchant_name: transaction.merchant_name,
+                original_description: transaction.original_description,
+                merchant_logo_url: transaction.merchant_logo_url,
+                amount: transaction.amount,
+                pending: transaction.pending,
+                payment_channel: transaction.payment_channel,
+                is_transfer: transaction.is_transfer,
+                plaid_primary_category: transaction.plaid_primary_category,
+                plaid_detailed_category: transaction.plaid_detailed_category,
+                plaid_confidence_score: transaction.plaid_confidence_score,
+                category_verified: transaction.category_verified,
+                manually_verified: transaction.manually_verified,
+                manual_primary_category: transaction.manual_primary_category,
+                manual_detailed_category: transaction.manual_detailed_category,
+            })),
+            pagination: { total },
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

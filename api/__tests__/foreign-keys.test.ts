@@ -14,7 +14,7 @@ import { Context } from '@azure/functions';
 // Mock the database module
 // Pretend the staff member is signed in (the app rejects anything else with 401).
 jest.mock('../shared/auth', () => ({
-    requireAuth: jest.fn(() => ({ userId: 'u1', userDetails: 'staff@example.com', identityProvider: 'aad', userRoles: [] })),
+    requireAuth: jest.fn(() => ({ userId: 'staff@example.com', userDetails: 'staff@example.com', identityProvider: 'cloudflare-access', userRoles: ['authenticated'] })),
     getStaffIdentity: jest.fn(() => 'staff@example.com'),
 }));
 
@@ -80,6 +80,7 @@ function createMockRequest(options: {
 describe('Database Foreign Key & Relationship Integrity Tests', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockExecuteQuery.mockReset();
         mockExecuteQuery.mockResolvedValue({
             recordset: [],
             recordsets: [],
@@ -104,7 +105,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
                 rowsAffected: [1],
             } as any);
 
-            // Mock items query - includes WHERE is_archived = 0
+            // Mock items query - includes WHERE is_archived = false
             mockExecuteQuery.mockResolvedValueOnce({
                 recordset: [
                     {
@@ -173,9 +174,9 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             expect(context.res?.body.items[0].accounts).toHaveLength(2);
             expect(context.res?.body.items[1].accounts).toHaveLength(1);
 
-            // Verify query includes is_archived = 0 filter
+            // Verify query includes is_archived = false filter
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('is_archived = 0');
+            expect(itemsQuery).toContain('is_archived = false');
         });
 
         it('should return empty array when client has no non-archived items', async () => {
@@ -230,22 +231,22 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             await clientItemsHandler(context, req as any);
 
-            // Verify query includes WHERE client_id = @clientId
+            // Verify query includes WHERE client_id = $1
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('WHERE client_id = @clientId');
-            expect(mockExecuteQuery.mock.calls[1][1]).toEqual({ clientId: 5 });
+            expect(itemsQuery).toContain('WHERE client_id = $1');
+            expect(mockExecuteQuery.mock.calls[1][1]).toEqual([5]);
         });
     });
 
     describe('2.2 Items → Accounts Relationship', () => {
-        it('should return only active accounts for an item', async () => {
+        it('should return no account data from the unused item detail route', async () => {
             const context = createMockContext();
             const req = createMockRequest({ 
                 method: 'GET', 
                 params: { id: '15' } 
             });
 
-            // Mock item exists with is_archived = 0
+            // Mock item exists with is_archived = false
             mockExecuteQuery.mockResolvedValueOnce({
                 recordset: [{
                     item_id: 15,
@@ -294,12 +295,11 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             await itemsHandler(context, req as any);
 
             expect(context.res?.status).toBe(200);
-            expect(context.res?.body.accounts).toHaveLength(2);
-            expect(context.res?.body.accounts[0].is_active).toBe(true);
-            expect(context.res?.body.accounts[1].is_active).toBe(true);
+            expect(context.res?.body).toEqual({});
+            expect(mockExecuteQuery).toHaveBeenCalledTimes(1);
         });
 
-        it('should verify item_id foreign key is enforced in accounts query', async () => {
+        it('should check the requested active item by ID', async () => {
             const context = createMockContext();
             const req = createMockRequest({ 
                 method: 'GET', 
@@ -329,10 +329,10 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             await itemsHandler(context, req as any);
 
-            // Verify query includes WHERE item_id = @itemId
-            const accountsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(accountsQuery).toContain('WHERE item_id = @itemId');
-            expect(mockExecuteQuery.mock.calls[1][1]).toEqual({ itemId: 20 });
+            // Verify query includes WHERE item_id = $1
+            const itemQuery = mockExecuteQuery.mock.calls[0][0] as string;
+            expect(itemQuery).toContain('WHERE item_id = $1 AND is_archived = false');
+            expect(mockExecuteQuery.mock.calls[0][1]).toEqual([20]);
         });
 
         it('should return accounts grouped by item_id correctly', async () => {
@@ -455,8 +455,8 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             );
             expect(txQuery).toBeDefined();
             // transactions are reached through their accounts, for this item only
-            expect(txQuery![0]).toContain('JOIN accounts a ON t.account_id = a.account_id');
-            expect(txQuery![0]).toContain('a.item_id = @itemId');
+            expect(txQuery![0]).toContain('WHERE t.account_id = a.account_id');
+            expect(txQuery![0]).toContain('a.item_id = $2');
         });
     });
 
@@ -524,8 +524,8 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
 
             // Verify query uses indexed columns
             const itemsQuery = mockExecuteQuery.mock.calls[1][0] as string;
-            expect(itemsQuery).toContain('WHERE client_id = @clientId'); // idx_client_id
-            expect(itemsQuery).toContain('is_archived = 0'); // Compound condition
+            expect(itemsQuery).toContain('WHERE client_id = $1'); // idx_client_id
+            expect(itemsQuery).toContain('is_archived = false'); // Compound condition
         });
 
         it('should use indexed WHERE clauses for plaid_item_id lookups', async () => {
@@ -533,7 +533,7 @@ describe('Database Foreign Key & Relationship Integrity Tests', () => {
             const plaidItemId = 'item-sandbox-abc123';
             
             // Simulated query pattern
-            const query = `SELECT item_id FROM items WHERE plaid_item_id = @plaidItemId`;
+            const query = `SELECT item_id FROM items WHERE plaid_item_id = $1`;
             
             expect(query).toContain('plaid_item_id'); // idx_plaid_item_id exists
             expect(plaidItemId).toBe('item-sandbox-abc123'); // Using the variable

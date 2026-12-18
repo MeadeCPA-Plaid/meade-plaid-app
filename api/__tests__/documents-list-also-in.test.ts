@@ -3,13 +3,13 @@
  * under another tax year. Nothing is stored for this: the list query works it out.
  */
 jest.mock('../shared/auth', () => ({
-    requireAuth: jest.fn(() => ({ userId: 'u1', userDetails: 'staff@example.com', identityProvider: 'aad', userRoles: [] })),
+    requireAuth: jest.fn(() => ({ userId: 'staff@example.com', userDetails: 'staff@example.com', identityProvider: 'cloudflare-access', userRoles: ['authenticated'] })),
     getStaffIdentity: jest.fn(() => 'staff@example.com'),
 }));
 jest.mock('../shared/database', () => ({ executeQuery: jest.fn() }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(),
+    generateUploadUrl: jest.fn(),
     verifyBlobExists: jest.fn(),
     readBlobHead: jest.fn(),
     computeBlobSha256: jest.fn(),
@@ -49,6 +49,8 @@ describe('GET /api/documents also_in_years', () => {
         mockQuery.mockResolvedValueOnce({ recordset: [] });
         await list();
         const sql = String(mockQuery.mock.calls[0][0]);
+        expect(sql).toContain('d.is_archived = false');
+        expect(sql).toContain('o.is_archived = false');
         expect(sql).toContain('o.client_uuid = d.client_uuid');
         expect(sql).toContain('o.sha256_hash = d.sha256_hash');
         expect(sql).toContain('o.tax_year <> d.tax_year');
@@ -58,7 +60,7 @@ describe('GET /api/documents also_in_years', () => {
         mockQuery.mockResolvedValueOnce({ recordset: [row('w2.pdf', 2024, '2022')] });
         const context = await list({ clientUuid: CLIENT, taxYear: '2024' });
         const sql = String(mockQuery.mock.calls[0][0]);
-        expect(sql).toContain('AND d.tax_year = @taxYear');
+        expect(sql).toContain('AND d.tax_year = $2');
         expect(context.res.body.documents[0].also_in_years).toEqual([2022]);
     });
 });

@@ -5,6 +5,7 @@
 
 import {
     Client,
+    ClientContact,
     ClientsResponse,
     ClientItemsResponse,
     CreateLinkTokenRequest,
@@ -69,8 +70,8 @@ export async function getClients(params?: ClientsQueryParams): Promise<ClientsRe
 /**
  * Get a single client by ID
  */
-export async function getClient(clientId: number): Promise<{ client: Client }> {
-    return fetchApi<{ client: Client }>(`/clients/${clientId}`);
+export async function getClient(clientId: number): Promise<Client> {
+    return fetchApi<Client>(`/clients/${clientId}`);
 }
 
 /**
@@ -108,8 +109,8 @@ export async function createClient(
 export async function updateClient(
     clientId: number,
     updates: Partial<Client>
-): Promise<{ client_id: number; message: string }> {
-    return fetchApi<{ client_id: number; message: string }>(`/clients/${clientId}`, {
+): Promise<{ message: string }> {
+    return fetchApi<{ message: string }>(`/clients/${clientId}`, {
         method: 'PUT',
         body: JSON.stringify(updates),
     });
@@ -147,8 +148,8 @@ export async function getClientItems(clientId: number): Promise<ClientItemsRespo
 /**
  * Get a single item with its accounts
  */
-export async function getItem(itemId: number): Promise<{ item: ItemWithAccounts }> {
-    return fetchApi<{ item: ItemWithAccounts }>(`/items/${itemId}`);
+export async function getItem(itemId: number): Promise<Record<string, never>> {
+    return fetchApi<Record<string, never>>(`/items/${itemId}`);
 }
 
 /**
@@ -198,19 +199,10 @@ export async function createLinkToken(
 
 /**
  * Failed link session info from API
- * Note: link_token (string) is the primary key, not link_token_id
  */
 export interface FailedLinkSession {
-    link_token: string;  // The PK
-    client_id: number;
-    last_session_status: string;
-    last_session_error_code: string | null;
-    last_session_error_message: string | null;
-    attempt_count: number;
+    last_session_status: string | null;
     created_at: string;
-    expires_at: string;
-    used_at: string | null;  // Not updated_at
-    action_needed: string;
 }
 
 /**
@@ -254,7 +246,7 @@ export async function syncTransactions(
 /**
  * Get display name for a client (business name or full name)
  */
-export function getClientDisplayName(client: Client): string {
+export function getClientDisplayName(client: ClientContact): string {
     return client.business_name || `${client.first_name} ${client.last_name}`;
 }
 

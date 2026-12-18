@@ -42,19 +42,15 @@ async function errorFromResponse(response: Response): Promise<UploadError> {
 
 export interface DocumentRecord {
     doc_id: string;
-    client_uuid: string;
     tax_year: number;
-    blob_path: string;
     filename: string;
-    file_size: number;
-    sha256_hash: string;
-    uploaded_by: string;
     uploaded_at: string;
     /** Other tax years in which this client has the same file (same checksum), oldest first */
     also_in_years?: number[];
 }
 
 export interface UploadResult {
+    message: string;
     docId: string;
     filename: string;
     duplicate: boolean;
@@ -62,7 +58,7 @@ export interface UploadResult {
     existingFilename?: string;
     existingUploadedAt?: string;
     /** The same file is already filed under a different tax year (it was still saved) */
-    sameFileInOtherYear?: { taxYear: number; filename: string; uploadedAt: string };
+    sameFileInOtherYear?: { taxYear: number; filename: string };
 }
 
 export interface UploadFailure {
@@ -86,8 +82,8 @@ async function computeSha256(file: File): Promise<string> {
 
 /**
  * Uploads a single file for a client, following the 3-step flow:
- *   1. Request a short-lived SAS URL from the API
- *   2. Upload the file directly to Blob Storage (bypasses the API — no size bottleneck)
+ *   1. Request a short-lived signed upload URL from the API
+ *   2. Stream the file to the app
  *   3. Tell the API the upload is done so it can save the record
  *
  * clientUuid is required — never pass the internal client_id here.
@@ -97,7 +93,7 @@ export async function uploadDocument(
     file: File,
     taxYear: number
 ): Promise<UploadResult> {
-    // Step 1: get the SAS URL
+    // Step 1: get the signed upload URL
     const urlResponse = await safeFetch(`${API_BASE_URL}/upload-url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -108,25 +104,21 @@ export async function uploadDocument(
         throw await errorFromResponse(urlResponse);
     }
 
-    const { docId, blobPath, sasUrl, taxYear: resolvedTaxYear } = await urlResponse.json();
+    const { docId, blobPath, uploadUrl, taxYear: resolvedTaxYear } = await urlResponse.json();
 
-    // Step 2: upload directly to Blob Storage
-    const blobResponse = await safeFetch(sasUrl, {
+    // Step 2: stream the file to the signed endpoint
+    const blobResponse = await safeFetch(uploadUrl, {
         method: 'PUT',
         headers: {
-            'x-ms-blob-type': 'BlockBlob',
             'Content-Type': file.type || 'application/octet-stream',
         },
         body: file,
     });
 
+    if (blobResponse.status === 403) throw new UploadError('The upload link may have expired. Please try again.', { status: 403 });
+    if (blobResponse.status === 413) throw new UploadError('File is too large for this upload.', { status: 413 });
     if (!blobResponse.ok) {
-        throw new UploadError(
-            blobResponse.status === 403
-                ? 'Upload to storage failed (403). The upload link may have expired. Try again.'
-                : `Upload to storage failed (${blobResponse.status}). Try again.`,
-            { status: blobResponse.status }
-        );
+        throw await errorFromResponse(blobResponse);
     }
 
     // Step 3: confirm with the API, including the file hash for duplicate detection
@@ -152,6 +144,7 @@ export async function uploadDocument(
     const result = await confirmResponse.json();
 
     return {
+        message: result.message,
         docId: result.duplicate ? result.existingDoc.doc_id : docId,
         filename: file.name,
         duplicate: !!result.duplicate,
@@ -208,4 +201,9 @@ export async function getDocuments(clientUuid: string, taxYear?: number): Promis
 
     const data = await response.json();
     return data.documents;
+}
+
+export async function archiveDocument(docId: string): Promise<void> {
+    const response = await safeFetch(`${API_BASE_URL}/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error('Could not archive the document. Refresh the page and try again.');
 }

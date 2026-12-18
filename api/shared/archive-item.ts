@@ -7,8 +7,8 @@
  * What it does, in order:
  *   1. Optionally tells Plaid to disconnect the item (never throws; the result
  *      says what happened so the caller can warn the user).
- *   2. items.is_archived = 1  (the one meaning of "archived" for a connection)
- *   3. accounts: is_active = 0, closed_at = now
+ *   2. items.is_archived = true  (the one meaning of "archived" for a connection)
+ *   3. accounts: is_active = false, closed_at = now
  *   4. transactions, holdings, investment transactions, credit / student /
  *      mortgage liabilities under the item: archived (archive_reason is set)
  *
@@ -87,8 +87,8 @@ export async function archiveItem(
     const itemResult = await executeQuery<ItemRow>(
         `SELECT item_id, plaid_item_id, institution_name, access_token, access_token_key_id
          FROM items
-         WHERE item_id = @itemId AND is_archived = 0`,
-        { itemId }
+         WHERE item_id = $1 AND is_archived = false`,
+        [itemId]
     );
 
     if (itemResult.recordset.length === 0) {
@@ -102,26 +102,25 @@ export async function archiveItem(
         : 'not_requested';
 
     await executeQuery(
-        `UPDATE items SET is_archived = 1, updated_at = GETDATE() WHERE item_id = @itemId`,
-        { itemId }
+        `UPDATE items SET is_archived = true, updated_at = now() WHERE item_id = $1`,
+        [itemId]
     );
 
     const accountsResult = await executeQuery(
-        `UPDATE accounts SET is_active = 0, closed_at = GETDATE(), updated_at = GETDATE()
-         WHERE item_id = @itemId AND is_active = 1`,
-        { itemId }
+        `UPDATE accounts SET is_active = false, closed_at = now(), updated_at = now()
+         WHERE item_id = $1 AND is_active = true`,
+        [itemId]
     );
     const accounts = accountsResult?.rowsAffected?.[0] ?? 0;
 
     let transactions = 0;
     try {
         const txResult = await executeQuery(
-            `UPDATE t SET t.is_archived = 1, t.archived_at = GETDATE(), t.archive_reason = @reason,
-                          t.updated_at = GETDATE()
-             FROM transactions t
-             JOIN accounts a ON t.account_id = a.account_id
-             WHERE a.item_id = @itemId AND t.is_archived = 0`,
-            { itemId, reason: options.reason }
+            `UPDATE transactions t SET is_archived = true, archived_at = now(), archive_reason = $1,
+                          updated_at = now()
+             FROM accounts a
+             WHERE t.account_id = a.account_id AND a.item_id = $2 AND t.is_archived = false`,
+            [options.reason, itemId]
         );
         transactions = txResult?.rowsAffected?.[0] ?? 0;
     } catch (err) {

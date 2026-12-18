@@ -78,6 +78,7 @@ import {
     formatTransactionAmount,
     needsCategoryReview,
 } from '../types/transactions';
+import { getTransactionCategory, PLAID_VERY_HIGH_CONFIDENCE } from '../types/transaction-category';
 import {
     getClientItems,
     getClientDisplayName,
@@ -103,7 +104,7 @@ import {
 import { SendLinkDialog } from '../Components/SendLinkDialog';
 import { EditClientDialog } from '../Components/EditClientDialog';
 import DocumentDropzone from '../Components/DocumentDropzone';
-import { getDocuments, DocumentRecord } from '../services/documents-api';
+import { archiveDocument, getDocuments, DocumentRecord } from '../services/documents-api';
 import { alsoInLabel } from '../services/upload-messages';
 import { downloadClientExport } from '../services/export-api';
 import { CategorySelector } from '../Components/CategorySelector';
@@ -129,42 +130,37 @@ interface TransactionRowProps {
     onCategorize: (tx: TransactionWithDetails) => void;
 }
 
+const getConfidenceInfo = (score: TransactionWithDetails['plaid_confidence_score']) => {
+    if (score === null) return { level: 'UNKNOWN', color: 'text.disabled' };
+    const numericScore = Number(score);
+    if (numericScore >= PLAID_VERY_HIGH_CONFIDENCE) return { level: 'VERY HIGH', color: 'success.main' };
+    if (numericScore >= 0.80) return { level: 'HIGH', color: 'success.light' };
+    if (numericScore >= 0.50) return { level: 'MEDIUM', color: 'warning.main' };
+    return { level: 'LOW', color: 'error.main' };
+};
+
 const TransactionRow: React.FC<TransactionRowProps> = ({ transaction, onCategorize }) => {
     const isExpense = transaction.amount > 0;
-    const needsReview = needsCategoryReview(
+    const { category, verified, manuallyVerified } = getTransactionCategory(transaction);
+    const needsReview = !verified && needsCategoryReview(
         transaction.plaid_confidence_score,
         transaction.category_verified
     );
     
-    // Get display category (prefer manual if set, else Plaid)
-    const primaryRaw = transaction.manual_primary_category || transaction.plaid_primary_category;
-    const detailedRaw = transaction.manual_detailed_category || transaction.plaid_detailed_category;
-    const categoryDisplay = getCategoryDisplay(primaryRaw, detailedRaw);
-    
-    // Map numeric score back to Plaid's confidence level strings
-    const confidenceScore = transaction.plaid_confidence_score;
-    const confidenceLevel = confidenceScore === null ? 'UNKNOWN' 
-        : confidenceScore >= 0.95 ? 'VERY_HIGH'
-        : confidenceScore >= 0.80 ? 'HIGH'
-        : confidenceScore >= 0.50 ? 'MEDIUM'
-        : 'LOW';
-    const confidenceDisplay = confidenceLevel.replace('_', ' ');
-    const confidenceColor = 
-        confidenceLevel === 'VERY_HIGH' ? 'success.main'
-        : confidenceLevel === 'HIGH' ? 'success.light'
-        : confidenceLevel === 'MEDIUM' ? 'warning.main'
-        : confidenceLevel === 'LOW' ? 'error.main'
-        : 'text.disabled';
-    
+    const primaryDisplay = getCategoryDisplay(category, null).primary;
+    const detailedRaw = transaction.manual_detailed_category ?? transaction.plaid_detailed_category;
+    const detail = getCategoryDisplay(category, detailedRaw);
+    const { level, color } = getConfidenceInfo(transaction.plaid_confidence_score);
+
     // Build tooltip with detailed category + confidence
     const tooltipContent = (
         <Box>
             <Typography variant="body2">
-                {categoryDisplay.primary}
-                {categoryDisplay.detailed && ` → ${categoryDisplay.detailed}`}
+                {primaryDisplay}
+                {detail.primary === primaryDisplay && detail.detailed && ` → ${detail.detailed}`}
             </Typography>
-            <Typography variant="caption" sx={{ color: confidenceColor, display: 'block', mt: 0.5 }}>
-                Plaid Confidence: {confidenceDisplay}
+            <Typography variant="caption" sx={{ color, display: 'block', mt: 0.5 }}>
+                Plaid Confidence: {level}
             </Typography>
         </Box>
     );
@@ -224,51 +220,32 @@ const TransactionRow: React.FC<TransactionRowProps> = ({ transaction, onCategori
             
             {/* Category with status indicators */}
             <TableCell sx={{ py: 1 }}>
-                <Tooltip title={tooltipContent} arrow>
-                    <Box 
-                        sx={{ 
-                            display: 'flex', 
-                            alignItems: 'center', 
-                            gap: 0.5,
-                            cursor: 'pointer',
-                            '&:hover': { opacity: 0.8 },
-                        }}
-                        onClick={() => onCategorize(transaction)}
-                    >
-                        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                            <Typography variant="caption" color="text.secondary">
-                                {categoryDisplay.primary}
-                            </Typography>
-                            {/* Show confidence level as small text */}
-                            <Typography 
-                                variant="caption" 
-                                sx={{ 
-                                    fontSize: '0.65rem', 
-                                    color: confidenceColor,
-                                    lineHeight: 1,
-                                }}
-                            >
-                                {confidenceDisplay}
-                            </Typography>
-                        </Box>
-                        
-                        {/* Status indicator */}
-                        {needsReview ? (
-                            // Needs review - warning icon
-                            <Tooltip title="Needs verification - click to categorize">
-                                <Warning sx={{ fontSize: 14, color: 'warning.main' }} />
-                            </Tooltip>
-                        ) : transaction.manually_verified ? (
-                            // Manually verified - small star
-                            <Tooltip title="Manually verified by CPA">
-                                <StarOutline sx={{ fontSize: 12, color: 'success.main' }} />
-                            </Tooltip>
-                        ) : null}
-                        
-                        {/* Edit icon on hover */}
-                        <Edit sx={{ fontSize: 12, color: 'action.disabled', ml: 0.5 }} />
-                    </Box>
-                </Tooltip>
+                <Box
+                    sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        cursor: 'pointer',
+                        '&:hover': { opacity: 0.8 },
+                    }}
+                    onClick={() => onCategorize(transaction)}
+                >
+                    <Tooltip title={tooltipContent} arrow>
+                        <Typography variant="caption" color="text.secondary">
+                            {primaryDisplay}
+                        </Typography>
+                    </Tooltip>
+                    {verified ? (
+                        <Tooltip title={manuallyVerified ? 'Manually verified' : 'Verified by Plaid (very high confidence)'}>
+                            <CheckCircle sx={{ fontSize: 14, color: 'success.main' }} />
+                        </Tooltip>
+                    ) : needsReview && (
+                        <Tooltip title="Needs verification - click to categorize">
+                            <Warning sx={{ fontSize: 14, color: 'warning.main' }} />
+                        </Tooltip>
+                    )}
+                    <Edit sx={{ fontSize: 12, color: 'action.disabled', ml: 0.5 }} />
+                </Box>
             </TableCell>
             
             {/* Amount */}
@@ -406,15 +383,9 @@ const AccountTransactionsSection: React.FC<AccountTransactionsSectionProps> = ({
         }
     };
 
-    // Check if transaction has high confidence
-    const isHighConfidence = (tx: TransactionWithDetails): boolean => {
-        const score = tx.plaid_confidence_score;
-        return score !== null && score >= 0.80; // HIGH or VERY_HIGH
-    };
-
     const handleOpenCategorize = (tx: TransactionWithDetails) => {
-        // If high confidence, show confirmation first
-        if (isHighConfidence(tx)) {
+        const { verified, manuallyVerified } = getTransactionCategory(tx);
+        if (verified && !manuallyVerified) {
             setPendingTransaction(tx);
             setConfirmDialogOpen(true);
         } else {
@@ -492,15 +463,6 @@ const AccountTransactionsSection: React.FC<AccountTransactionsSectionProps> = ({
         selectedTransaction.plaid_detailed_category
     ) : null;
     
-    // Get confidence level for selected transaction
-    const getConfidenceInfo = (score: number | null) => {
-        if (score === null) return { level: 'UNKNOWN', color: 'text.disabled' };
-        if (score >= 0.95) return { level: 'VERY HIGH', color: 'success.main' };
-        if (score >= 0.80) return { level: 'HIGH', color: 'success.light' };
-        if (score >= 0.50) return { level: 'MEDIUM', color: 'warning.main' };
-        return { level: 'LOW', color: 'error.main' };
-    };
-
     return (
         <Box sx={{ pl: 4, pr: 2, pb: 2, pt: 2 }}>
             {/* Investment Card - shown for investment accounts */}
@@ -811,6 +773,7 @@ export const ClientDetail: React.FC = () => {
     const [items, setItems] = useState<ItemWithAccounts[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [documentError, setDocumentError] = useState<string | null>(null);
     const [documents, setDocuments] = useState<DocumentRecord[]>([]);
     const [expandedItems, setExpandedItems] = useState<Set<number>>(new Set());
     const [expandedAccounts, setExpandedAccounts] = useState<Set<number>>(new Set());
@@ -1236,7 +1199,7 @@ export const ClientDetail: React.FC = () => {
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                     <AccountBalance sx={{ color: 'text.secondary', fontSize: 20 }} />
                                     <Typography variant="body2">
-                                        <strong>Connected Banks:</strong> {items.filter((i) => !i.is_archived).length}
+                                        <strong>Connected Banks:</strong> {items.length}
                                     </Typography>
                                 </Box>
                             </Stack>
@@ -1259,14 +1222,21 @@ export const ClientDetail: React.FC = () => {
                                 onUploadComplete={refreshDocuments}
                             />
 
+                            {documentError && <Alert severity="error">{documentError}</Alert>}
                             {documents.length > 0 && (
                                 <Stack spacing={1} sx={{ mt: 2 }}>
                                     {documents.map((doc) => (
                                         <Box
                                             key={doc.doc_id}
                                             sx={{
-                                                display: 'flex',
-                                                justifyContent: 'space-between',
+                                                display: 'grid',
+                                                gridTemplateColumns: {
+                                                    xs: 'minmax(0, 1fr)',
+                                                    sm: 'minmax(0, 1fr) 170px 110px 90px',
+                                                },
+                                                columnGap: 2,
+                                                rowGap: 0.5,
+                                                justifyItems: { xs: 'start', sm: 'end' },
                                                 alignItems: 'center',
                                                 px: 1.5,
                                                 py: 1,
@@ -1274,8 +1244,10 @@ export const ClientDetail: React.FC = () => {
                                                 bgcolor: 'grey.50',
                                             }}
                                         >
-                                            <Typography variant="body2">{doc.filename}</Typography>
-                                            <Typography variant="caption" color="text.secondary">
+                                            <Typography variant="body2" noWrap sx={{ justifySelf: 'stretch', textAlign: 'left' }}>
+                                                {doc.filename}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary" sx={{ textAlign: { xs: 'left', sm: 'right' } }}>
                                                 {alsoInLabel(doc.also_in_years) && (
                                                     <Box component="span" sx={{ color: 'warning.dark', mr: 1 }}>
                                                         {alsoInLabel(doc.also_in_years)}
@@ -1283,6 +1255,20 @@ export const ClientDetail: React.FC = () => {
                                                 )}
                                                 {doc.tax_year} · {new Date(doc.uploaded_at).toLocaleDateString()}
                                             </Typography>
+                                            <Button href={`/api/documents/${encodeURIComponent(doc.doc_id)}/download`} download>
+                                                Download
+                                            </Button>
+                                            <Button color="error" onClick={async () => {
+                                                if (!window.confirm(`Archive "${doc.filename}"? It will disappear from this list. The file stays on disk.`)) return;
+                                                setDocumentError(null);
+                                                try {
+                                                    await archiveDocument(doc.doc_id);
+                                                    setDocuments(current => current.filter(d => d.doc_id !== doc.doc_id));
+                                                    await refreshDocuments();
+                                                } catch (err) {
+                                                    setDocumentError(err instanceof Error ? err.message : 'Could not archive document');
+                                                }
+                                            }}>Delete</Button>
                                         </Box>
                                     ))}
                                 </Stack>
@@ -1303,7 +1289,7 @@ export const ClientDetail: React.FC = () => {
                         Connected Banks
                     </Typography>
 
-                    {items.filter((i) => !i.is_archived).length === 0 ? (
+                    {items.length === 0 ? (
                         <Paper
                             variant="outlined"
                             sx={{ p: 4, textAlign: 'center', bgcolor: 'grey.50' }}
@@ -1326,7 +1312,6 @@ export const ClientDetail: React.FC = () => {
                     ) : (
                         <Stack spacing={2}>
                             {items
-                                .filter((item) => !item.is_archived)
                                 .map((item) => (
                                 <Card
                                     key={item.item_id}
@@ -1353,8 +1338,8 @@ export const ClientDetail: React.FC = () => {
                                                 {item.institution_name || 'Unknown Bank'}
                                             </Typography>
                                             <Typography variant="body2" color="text.secondary">
-                                                {item.accounts.filter((a) => a.is_active).length} account
-                                                {item.accounts.filter((a) => a.is_active).length !== 1 ? 's' : ''} • Connected{' '}
+                                                {item.accounts.length} account
+                                                {item.accounts.length !== 1 ? 's' : ''} • Connected{' '}
                                                 {formatRelativeTime(item.created_at)}
                                             </Typography>
                                         </Box>
@@ -1425,7 +1410,6 @@ export const ClientDetail: React.FC = () => {
                                                     </TableHead>
                                                     <TableBody>
                                                         {item.accounts
-                                                            .filter((account) => account.is_active)
                                                             .map((account) => (
                                                             <React.Fragment key={account.account_id}>
                                                                 <TableRow
@@ -1492,7 +1476,6 @@ export const ClientDetail: React.FC = () => {
                                                                 <Typography variant="body2" fontWeight={600}>
                                                                     {formatCurrency(
                                                                         item.accounts
-                                                                            .filter((a) => a.is_active)
                                                                             .reduce(
                                                                             (sum, a) => sum + (a.current_balance || 0),
                                                                             0

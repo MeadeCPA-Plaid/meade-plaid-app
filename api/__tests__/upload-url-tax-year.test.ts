@@ -2,14 +2,14 @@
  * /api/upload-url: the tax year is required and is never guessed.
  */
 jest.mock('../shared/auth', () => ({
-    requireAuth: jest.fn(() => ({ userId: 'u1', userDetails: 'staff@example.com', identityProvider: 'aad', userRoles: [] })),
+    requireAuth: jest.fn(() => ({ userId: 'staff@example.com', userDetails: 'staff@example.com', identityProvider: 'cloudflare-access', userRoles: ['authenticated'] })),
 }));
 jest.mock('../shared/database', () => ({
     executeQuery: jest.fn(async () => ({ recordset: [{ client_id: 1 }] })),
 }));
 jest.mock('../shared/storage', () => ({
     buildBlobPath: jest.requireActual('../shared/storage').buildBlobPath,
-    generateUploadSasUrl: jest.fn(async () => ({ sasUrl: 'https://example.invalid/sas', expiresAt: new Date('2026-11-16T12:00:00Z') })),
+    generateUploadUrl: jest.fn(() => ({ uploadUrl: '/api/document-upload', expiresAt: new Date('2026-11-16T12:00:00Z') })),
 }));
 
 import httpTrigger from '../upload-url/index';
@@ -38,6 +38,7 @@ describe('POST /api/upload-url tax year', () => {
     it('uses exactly the year sent, in the response and the storage path', async () => {
         const res = await run({ clientUuid: CLIENT, filename: 'w2.pdf', taxYear: 2024, fileSize: 1000 });
         expect(res.status).toBe(200);
+        expect(Object.keys(res.body).sort()).toEqual(['blobPath', 'docId', 'taxYear', 'uploadUrl']);
         expect(res.body.taxYear).toBe(2024);
         expect(res.body.blobPath).toMatch(new RegExp(`^clients/${CLIENT}/2024/`));
     });

@@ -69,8 +69,8 @@ const httpTrigger: AzureFunction = async function (
         // Get item and validate
         const itemResult = await executeQuery<ItemRow>(
             `SELECT item_id, access_token, access_token_key_id, status, is_archived
-             FROM items WHERE item_id = @itemId`,
-            { itemId }
+             FROM items WHERE item_id = $1`,
+            [itemId]
         );
 
         if (itemResult.recordset.length === 0) {
@@ -128,13 +128,7 @@ const httpTrigger: AzureFunction = async function (
 
         context.res = {
             status: 200,
-            body: {
-                success: true,
-                item_id: itemId,
-                holdings: result.holdings,
-                securities: result.securities,
-                transactions: result.transactions,
-            },
+            body: {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
 

@@ -93,11 +93,11 @@ export async function syncInvestmentsForItem(
         // 4. Update item's last sync time and clear error
         await executeQuery(
             `UPDATE items 
-             SET investments_last_successful_update = GETDATE(), 
+             SET investments_last_successful_update = now(),
                  investments_error_code = NULL,
-                 updated_at = GETDATE() 
-             WHERE item_id = @itemId`,
-            { itemId }
+                 updated_at = now()
+             WHERE item_id = $1`,
+            [itemId]
         );
 
         result.success = true;
@@ -111,16 +111,16 @@ export async function syncInvestmentsForItem(
         if (plaidErrorCode === 'PRODUCTS_NOT_SUPPORTED') {
             result.error = 'PRODUCTS_NOT_SUPPORTED';
             await executeQuery(
-                `UPDATE items SET investments_error_code = @errorCode, updated_at = GETDATE() WHERE item_id = @itemId`,
-                { itemId, errorCode: 'PRODUCTS_NOT_SUPPORTED' }
+                `UPDATE items SET investments_error_code = $1, updated_at = now() WHERE item_id = $2`,
+                ['PRODUCTS_NOT_SUPPORTED', itemId]
             );
             context.log(`Investments sync: Institution does not support investments product`);
         } else {
             result.error = plaidErrorCode || err.message || 'Unknown error';
             if (plaidErrorCode) {
                 await executeQuery(
-                    `UPDATE items SET investments_error_code = @errorCode, updated_at = GETDATE() WHERE item_id = @itemId`,
-                    { itemId, errorCode: plaidErrorCode }
+                    `UPDATE items SET investments_error_code = $1, updated_at = now() WHERE item_id = $2`,
+                    [plaidErrorCode, itemId]
                 );
             }
         }
@@ -162,11 +162,11 @@ export async function syncHoldingsOnly(
         // Update last sync time
         await executeQuery(
             `UPDATE items 
-             SET investments_last_successful_update = GETDATE(), 
+             SET investments_last_successful_update = now(),
                  investments_error_code = NULL,
-                 updated_at = GETDATE() 
-             WHERE item_id = @itemId`,
-            { itemId }
+                 updated_at = now()
+             WHERE item_id = $1`,
+            [itemId]
         );
 
         result.success = true;
@@ -235,8 +235,8 @@ async function processSecurities(
 
         // Check if security already exists (global table)
         const existing = await executeQuery<{ security_id: number }>(
-            `SELECT security_id FROM securities WHERE plaid_security_id = @plaidSecurityId`,
-            { plaidSecurityId: sec.security_id }
+            `SELECT security_id FROM securities WHERE plaid_security_id = $1`,
+            [sec.security_id]
         );
 
         if (existing.recordset.length > 0) {
@@ -273,37 +273,37 @@ async function insertSecurity(sec: Security): Promise<void> {
             option_contract, fixed_income
         )
         VALUES (
-            @plaidSecurityId, @ticker, @name, @isin, @cusip,
-            @institutionSecurityId, @institutionId, @proxySecurityId,
-            @securityType, @securitySubtype, @isCashEquivalent,
-            @closePrice, @closePriceAsOf, @updateDatetime,
-            @isoCurrency, @unofficialCurrency, @marketCode,
-            @sector, @industry,
-            @optionContract, @fixedIncome
+            $1, $2, $3, $4, $5,
+            $6, $7, $8,
+            $9, $10, $11,
+            $12, $13, $14,
+            $15, $16, $17,
+            $18, $19,
+            $20, $21
         )`,
-        {
-            plaidSecurityId: sec.security_id,
-            ticker: sec.ticker_symbol,
-            name: sec.name,
-            isin: sec.isin,
-            cusip: sec.cusip,
-            institutionSecurityId: sec.institution_security_id,
-            institutionId: sec.institution_id,
-            proxySecurityId: sec.proxy_security_id,
-            securityType: sec.type,
-            securitySubtype: secAny.subtype || null,
-            isCashEquivalent: sec.is_cash_equivalent ? 1 : 0,
-            closePrice: sec.close_price,
-            closePriceAsOf: sec.close_price_as_of,
-            updateDatetime: sec.update_datetime,
-            isoCurrency: sec.iso_currency_code,
-            unofficialCurrency: sec.unofficial_currency_code,
-            marketCode: secAny.market_identifier_code || null,
-            sector: secAny.sector || null,
-            industry: secAny.industry || null,
-            optionContract: optionContractJson,
-            fixedIncome: fixedIncomeJson,
-        }
+        [
+            sec.security_id,
+            sec.ticker_symbol,
+            sec.name,
+            sec.isin,
+            sec.cusip,
+            sec.institution_security_id,
+            sec.institution_id,
+            sec.proxy_security_id,
+            sec.type,
+            secAny.subtype || null,
+            Boolean(sec.is_cash_equivalent),
+            sec.close_price,
+            sec.close_price_as_of,
+            sec.update_datetime,
+            sec.iso_currency_code,
+            sec.unofficial_currency_code,
+            secAny.market_identifier_code || null,
+            secAny.sector || null,
+            secAny.industry || null,
+            optionContractJson,
+            fixedIncomeJson,
+        ]
     );
 }
 
@@ -318,42 +318,42 @@ async function updateSecurity(securityId: number, sec: Security): Promise<void> 
     
     await executeQuery(
         `UPDATE securities SET
-            ticker_symbol = @ticker, name = @name, isin = @isin, cusip = @cusip,
-            institution_security_id = @institutionSecurityId, institution_id = @institutionId,
-            proxy_security_id = @proxySecurityId,
-            security_type = @securityType, security_subtype = @securitySubtype,
-            is_cash_equivalent = @isCashEquivalent,
-            close_price = @closePrice, close_price_as_of = @closePriceAsOf,
-            update_datetime = @updateDatetime,
-            iso_currency_code = @isoCurrency, unofficial_currency_code = @unofficialCurrency,
-            market_identifier_code = @marketCode,
-            sector = @sector, industry = @industry,
-            option_contract = @optionContract, fixed_income = @fixedIncome,
-            updated_at = GETDATE()
-        WHERE security_id = @securityId`,
-        {
+            ticker_symbol = $1, name = $2, isin = $3, cusip = $4,
+            institution_security_id = $5, institution_id = $6,
+            proxy_security_id = $7,
+            security_type = $8, security_subtype = $9,
+            is_cash_equivalent = $10,
+            close_price = $11, close_price_as_of = $12,
+            update_datetime = $13,
+            iso_currency_code = $14, unofficial_currency_code = $15,
+            market_identifier_code = $16,
+            sector = $17, industry = $18,
+            option_contract = $19, fixed_income = $20,
+            updated_at = now()
+        WHERE security_id = $21`,
+        [
+            sec.ticker_symbol,
+            sec.name,
+            sec.isin,
+            sec.cusip,
+            sec.institution_security_id,
+            sec.institution_id,
+            sec.proxy_security_id,
+            sec.type,
+            secAny.subtype || null,
+            Boolean(sec.is_cash_equivalent),
+            sec.close_price,
+            sec.close_price_as_of,
+            sec.update_datetime,
+            sec.iso_currency_code,
+            sec.unofficial_currency_code,
+            secAny.market_identifier_code || null,
+            secAny.sector || null,
+            secAny.industry || null,
+            optionContractJson,
+            fixedIncomeJson,
             securityId,
-            ticker: sec.ticker_symbol,
-            name: sec.name,
-            isin: sec.isin,
-            cusip: sec.cusip,
-            institutionSecurityId: sec.institution_security_id,
-            institutionId: sec.institution_id,
-            proxySecurityId: sec.proxy_security_id,
-            securityType: sec.type,
-            securitySubtype: secAny.subtype || null,
-            isCashEquivalent: sec.is_cash_equivalent ? 1 : 0,
-            closePrice: sec.close_price,
-            closePriceAsOf: sec.close_price_as_of,
-            updateDatetime: sec.update_datetime,
-            isoCurrency: sec.iso_currency_code,
-            unofficialCurrency: sec.unofficial_currency_code,
-            marketCode: secAny.market_identifier_code || null,
-            sector: secAny.sector || null,
-            industry: secAny.industry || null,
-            optionContract: optionContractJson,
-            fixedIncome: fixedIncomeJson,
-        }
+        ]
     );
 }
 
@@ -388,8 +388,8 @@ async function processHoldings(
         // Check if holding already exists (by account + security)
         const existing = await executeQuery<{ holding_id: number }>(
             `SELECT holding_id FROM holdings 
-             WHERE account_id = @accountId AND security_id = @securityId AND is_archived = 0`,
-            { accountId, securityId }
+             WHERE account_id = $1 AND security_id = $2 AND is_archived = false`,
+            [accountId, securityId]
         );
 
         if (existing.recordset.length > 0) {
@@ -422,56 +422,56 @@ async function insertHolding(accountId: number, securityId: number, h: Holding, 
             vested_quantity, vested_value
         )
         VALUES (
-            @accountId, @securityId, @plaidAccountId, @plaidSecurityId,
-            @quantity, @institutionPrice,
-            @institutionPriceAsOf, @institutionPriceDatetime,
-            @institutionValue, @costBasis,
-            @isoCurrency, @unofficialCurrency,
-            @vestedQuantity, @vestedValue
+            $1, $2, $3, $4,
+            $5, $6,
+            $7, $8,
+            $9, $10,
+            $11, $12,
+            $13, $14
         )`,
-        {
+        [
             accountId,
             securityId,
-            plaidAccountId: h.account_id,
+            h.account_id,
             plaidSecurityId,
-            quantity: h.quantity,
-            institutionPrice: h.institution_price,
-            institutionPriceAsOf: h.institution_price_as_of,
-            institutionPriceDatetime: h.institution_price_datetime,
-            institutionValue: h.institution_value,
-            costBasis: h.cost_basis,
-            isoCurrency: h.iso_currency_code,
-            unofficialCurrency: h.unofficial_currency_code,
-            vestedQuantity: h.vested_quantity,
-            vestedValue: h.vested_value,
-        }
+            h.quantity,
+            h.institution_price,
+            h.institution_price_as_of,
+            h.institution_price_datetime,
+            h.institution_value,
+            h.cost_basis,
+            h.iso_currency_code,
+            h.unofficial_currency_code,
+            h.vested_quantity,
+            h.vested_value,
+        ]
     );
 }
 
 async function updateHolding(holdingId: number, h: Holding): Promise<void> {
     await executeQuery(
         `UPDATE holdings SET
-            quantity = @quantity, institution_price = @institutionPrice,
-            institution_price_as_of = @institutionPriceAsOf,
-            institution_price_datetime = @institutionPriceDatetime,
-            institution_value = @institutionValue, cost_basis = @costBasis,
-            iso_currency_code = @isoCurrency, unofficial_currency_code = @unofficialCurrency,
-            vested_quantity = @vestedQuantity, vested_value = @vestedValue,
-            updated_at = GETDATE()
-        WHERE holding_id = @holdingId`,
-        {
+            quantity = $1, institution_price = $2,
+            institution_price_as_of = $3,
+            institution_price_datetime = $4,
+            institution_value = $5, cost_basis = $6,
+            iso_currency_code = $7, unofficial_currency_code = $8,
+            vested_quantity = $9, vested_value = $10,
+            updated_at = now()
+        WHERE holding_id = $11`,
+        [
+            h.quantity,
+            h.institution_price,
+            h.institution_price_as_of,
+            h.institution_price_datetime,
+            h.institution_value,
+            h.cost_basis,
+            h.iso_currency_code,
+            h.unofficial_currency_code,
+            h.vested_quantity,
+            h.vested_value,
             holdingId,
-            quantity: h.quantity,
-            institutionPrice: h.institution_price,
-            institutionPriceAsOf: h.institution_price_as_of,
-            institutionPriceDatetime: h.institution_price_datetime,
-            institutionValue: h.institution_value,
-            costBasis: h.cost_basis,
-            isoCurrency: h.iso_currency_code,
-            unofficialCurrency: h.unofficial_currency_code,
-            vestedQuantity: h.vested_quantity,
-            vestedValue: h.vested_value,
-        }
+        ]
     );
 }
 
@@ -485,8 +485,8 @@ async function archiveRemovedHoldings(
         `SELECT h.holding_id, h.account_id, h.security_id
          FROM holdings h
          JOIN accounts a ON h.account_id = a.account_id
-         WHERE a.item_id = @itemId AND h.is_archived = 0`,
-        { itemId }
+         WHERE a.item_id = $1 AND h.is_archived = false`,
+        [itemId]
     );
 
     let archivedCount = 0;
@@ -497,9 +497,9 @@ async function archiveRemovedHoldings(
             // This holding is no longer in Plaid response - archive it
             await executeQuery(
                 `UPDATE holdings 
-                 SET is_archived = 1, archived_at = GETDATE(), archive_reason = 'not_in_plaid_response', updated_at = GETDATE()
-                 WHERE holding_id = @holdingId`,
-                { holdingId: holding.holding_id }
+                 SET is_archived = true, archived_at = now(), archive_reason = 'not_in_plaid_response', updated_at = now()
+                 WHERE holding_id = $1`,
+                [holding.holding_id]
             );
             archivedCount++;
         }
@@ -527,8 +527,8 @@ async function syncInvestmentTransactions(
 
     // Get last synced datetime to only fetch new transactions
     const itemResult = await executeQuery<{ investment_transactions_last_synced_at: Date | null }>(
-        `SELECT investment_transactions_last_synced_at FROM items WHERE item_id = @itemId`,
-        { itemId }
+        `SELECT investment_transactions_last_synced_at FROM items WHERE item_id = $1`,
+        [itemId]
     );
 
     const lastSynced = itemResult.recordset[0]?.investment_transactions_last_synced_at;
@@ -603,8 +603,8 @@ async function syncInvestmentTransactions(
 
     // Update last synced datetime
     await executeQuery(
-        `UPDATE items SET investment_transactions_last_synced_at = GETDATE(), updated_at = GETDATE() WHERE item_id = @itemId`,
-        { itemId }
+        `UPDATE items SET investment_transactions_last_synced_at = now(), updated_at = now() WHERE item_id = $1`,
+        [itemId]
     );
 
     return stats;
@@ -632,8 +632,8 @@ async function processInvestmentTransaction(
     // Check if transaction already exists
     const existing = await executeQuery<{ investment_transaction_id: number }>(
         `SELECT investment_transaction_id FROM investment_transactions 
-         WHERE plaid_investment_transaction_id = @plaidTxnId`,
-        { plaidTxnId: txn.investment_transaction_id }
+         WHERE plaid_investment_transaction_id = $1`,
+        [txn.investment_transaction_id]
     );
 
     if (existing.recordset.length > 0) {
@@ -661,30 +661,30 @@ async function insertInvestmentTransaction(
             iso_currency_code, unofficial_currency_code
         )
         VALUES (
-            @accountId, @securityId, @plaidTxnId,
-            @plaidAccountId, @plaidSecurityId,
-            @txnDate, @name, @txnType, @txnSubtype,
-            @amount, @price, @quantity, @fees, @cancelTxnId,
-            @isoCurrency, @unofficialCurrency
+            $1, $2, $3,
+            $4, $5,
+            $6, $7, $8, $9,
+            $10, $11, $12, $13, $14,
+            $15, $16
         )`,
-        {
+        [
             accountId,
             securityId,
-            plaidTxnId: txn.investment_transaction_id,
-            plaidAccountId: txn.account_id,
-            plaidSecurityId: txn.security_id || null,
-            txnDate: txn.date,
-            name: txn.name,
-            txnType: txn.type,
-            txnSubtype: txn.subtype,
-            amount: txn.amount,
-            price: txn.price,
-            quantity: txn.quantity,
-            fees: txn.fees,
-            cancelTxnId: txn.cancel_transaction_id,
-            isoCurrency: txn.iso_currency_code,
-            unofficialCurrency: txn.unofficial_currency_code,
-        }
+            txn.investment_transaction_id,
+            txn.account_id,
+            txn.security_id || null,
+            txn.date,
+            txn.name,
+            txn.type,
+            txn.subtype,
+            txn.amount,
+            txn.price,
+            txn.quantity,
+            txn.fees,
+            txn.cancel_transaction_id,
+            txn.iso_currency_code,
+            txn.unofficial_currency_code,
+        ]
     );
 }
 
@@ -695,29 +695,29 @@ async function updateInvestmentTransaction(
 ): Promise<void> {
     await executeQuery(
         `UPDATE investment_transactions SET
-            security_id = @securityId,
-            transaction_date = @txnDate, name = @name,
-            transaction_type = @txnType, transaction_subtype = @txnSubtype,
-            amount = @amount, price = @price, quantity = @quantity,
-            fees = @fees, cancel_transaction_id = @cancelTxnId,
-            iso_currency_code = @isoCurrency, unofficial_currency_code = @unofficialCurrency,
-            updated_at = GETDATE()
-        WHERE investment_transaction_id = @investmentTransactionId`,
-        {
-            investmentTransactionId,
+            security_id = $1,
+            transaction_date = $2, name = $3,
+            transaction_type = $4, transaction_subtype = $5,
+            amount = $6, price = $7, quantity = $8,
+            fees = $9, cancel_transaction_id = $10,
+            iso_currency_code = $11, unofficial_currency_code = $12,
+            updated_at = now()
+        WHERE investment_transaction_id = $13`,
+        [
             securityId,
-            txnDate: txn.date,
-            name: txn.name,
-            txnType: txn.type,
-            txnSubtype: txn.subtype,
-            amount: txn.amount,
-            price: txn.price,
-            quantity: txn.quantity,
-            fees: txn.fees,
-            cancelTxnId: txn.cancel_transaction_id,
-            isoCurrency: txn.iso_currency_code,
-            unofficialCurrency: txn.unofficial_currency_code,
-        }
+            txn.date,
+            txn.name,
+            txn.type,
+            txn.subtype,
+            txn.amount,
+            txn.price,
+            txn.quantity,
+            txn.fees,
+            txn.cancel_transaction_id,
+            txn.iso_currency_code,
+            txn.unofficial_currency_code,
+            investmentTransactionId,
+        ]
     );
 }
 
@@ -727,8 +727,8 @@ async function updateInvestmentTransaction(
 
 async function getAccountMapping(itemId: number): Promise<Map<string, number>> {
     const accounts = await executeQuery<AccountMapping>(
-        `SELECT account_id, plaid_account_id FROM accounts WHERE item_id = @itemId AND is_active = 1`,
-        { itemId }
+        `SELECT account_id, plaid_account_id FROM accounts WHERE item_id = $1 AND is_active = true`,
+        [itemId]
     );
 
     const map = new Map<string, number>();
@@ -760,20 +760,18 @@ async function getSecurityMapping(): Promise<Map<string, number>> {
 export async function archiveInvestmentsForItem(itemId: number, reason: string): Promise<void> {
     // Holdings
     await executeQuery(
-        `UPDATE h SET h.is_archived = 1, h.archived_at = GETDATE(), h.archive_reason = @reason
-         FROM holdings h
-         JOIN accounts a ON h.account_id = a.account_id
-         WHERE a.item_id = @itemId AND h.is_archived = 0`,
-        { itemId, reason }
+        `UPDATE holdings h SET is_archived = true, archived_at = now(), archive_reason = $1
+         FROM accounts a
+         WHERE h.account_id = a.account_id AND a.item_id = $2 AND h.is_archived = false`,
+        [reason, itemId]
     );
 
     // Transactions
     await executeQuery(
-        `UPDATE t SET t.is_archived = 1, t.archived_at = GETDATE(), t.archive_reason = @reason
-         FROM investment_transactions t
-         JOIN accounts a ON t.account_id = a.account_id
-         WHERE a.item_id = @itemId AND t.is_archived = 0`,
-        { itemId, reason }
+        `UPDATE investment_transactions t SET is_archived = true, archived_at = now(), archive_reason = $1
+         FROM accounts a
+         WHERE t.account_id = a.account_id AND a.item_id = $2 AND t.is_archived = false`,
+        [reason, itemId]
     );
 }
 
@@ -783,17 +781,16 @@ export async function archiveInvestmentsForItem(itemId: number, reason: string):
 export async function archiveInvestmentsForAccounts(accountIds: number[], reason: string): Promise<void> {
     if (accountIds.length === 0) return;
     
-    const idList = accountIds.join(',');
 
     await executeQuery(
-        `UPDATE holdings SET is_archived = 1, archived_at = GETDATE(), archive_reason = @reason
-         WHERE account_id IN (${idList}) AND is_archived = 0`,
-        { reason }
+        `UPDATE holdings SET is_archived = true, archived_at = now(), archive_reason = $1
+         WHERE account_id = ANY($2::integer[]) AND is_archived = false`,
+        [reason, accountIds]
     );
 
     await executeQuery(
-        `UPDATE investment_transactions SET is_archived = 1, archived_at = GETDATE(), archive_reason = @reason
-         WHERE account_id IN (${idList}) AND is_archived = 0`,
-        { reason }
+        `UPDATE investment_transactions SET is_archived = true, archived_at = now(), archive_reason = $1
+         WHERE account_id = ANY($2::integer[]) AND is_archived = false`,
+        [reason, accountIds]
     );
 }

@@ -1,13 +1,6 @@
 /**
- * Upload validation (factory item F-16)
- *
- * Pure functions, no I/O, so they are easy to unit test. The upload flow is:
- *   1. /api/upload-url   validates the request, then hands out a write-only SAS URL
- *   2. browser           uploads straight to Blob Storage (the API never sees the file)
- *   3. /api/documents    re-validates, then inspects the stored blob before saving a record
- *
- * Because the browser talks to storage directly, step 3 is where size, content
- * and hash are actually enforced. A bad blob is deleted and the request refused.
+ * Upload validation shared by link issuance and confirmation. The app enforces
+ * the byte limit during transfer and checks stored contents before filing.
  *
  * Settings (all optional):
  *   UPLOAD_MAX_BYTES            default 52428800 (50 MB)

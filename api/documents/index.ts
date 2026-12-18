@@ -3,7 +3,7 @@
  *
  * POST /api/documents - Confirm a completed upload and save the record
  *                        (step 3 of 3, after the browser has uploaded
- *                        directly to Blob using a SAS URL from /api/upload-url)
+ *                        to the app using a signed URL from /api/upload-url)
  * GET  /api/documents?clientUuid=...&taxYear=... - List documents for a client/year
  * GET  /api/documents/:docId - Get a single document record
  *
@@ -16,10 +16,10 @@
 
 import { AzureFunction, Context, HttpRequest } from '@azure/functions';
 import { requireAuth, getStaffIdentity, ClientPrincipal } from '../shared/auth';
-import { verifyBlobExists, readBlobHead, computeBlobSha256, deleteBlob } from '../shared/storage';
+import { buildBlobPath, verifyBlobExists, readBlobHead, computeBlobSha256, deleteBlob } from '../shared/storage';
 import {
     isUuid, isSha256Hex, validateFilenameAndYear, cleanFilename, getExtension,
-    expectedBlobPrefix, headMatchesExtension, getMaxBytes,
+    headMatchesExtension, getMaxBytes,
 } from '../shared/upload-validation';
 import { executeQuery } from '../shared/database';
 import { allowOriginHeader, serverError } from '../shared/http';
@@ -60,6 +60,10 @@ interface ConfirmUploadRequest {
     taxYear: number;
 }
 
+// One sandbox service owns the files. Serialize confirmations for the same ID so
+// a concurrent rejected confirmation cannot unlink a file just recorded by another.
+const confirming = new Set<string>();
+
 const httpTrigger: AzureFunction = async function (
     context: Context,
     req: HttpRequest
@@ -84,9 +88,17 @@ const httpTrigger: AzureFunction = async function (
                 }
                 break;
 
-            case 'POST':
-                await confirmUpload(context, req.body, principal);
+            case 'POST': {
+                const id = req.body?.docId;
+                if (confirming.has(id)) {
+                    context.res = { status: 409, headers: corsHeaders, body: { error: 'Confirmation in progress' } };
+                    return;
+                }
+                confirming.add(id);
+                try { await confirmUpload(context, req.body, principal); }
+                finally { confirming.delete(id); }
                 break;
+            }
 
             default:
                 context.res = {
@@ -144,35 +156,36 @@ const httpTrigger: AzureFunction = async function (
         // The blob path must be exactly the one /api/upload-url issued for this
         // client, year and document. This stops someone confirming (and so
         // "claiming") a file that belongs to another client or path.
-        if (typeof body.blobPath !== 'string' || !body.blobPath.startsWith(expectedBlobPrefix(body.clientUuid, taxYear, body.docId))) {
+        const blobPath = buildBlobPath(body.clientUuid, taxYear, body.docId, body.filename);
+        if (body.blobPath !== blobPath) {
             return bad(400, 'blobPath does not match this upload');
         }
 
         const clientCheck = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE client_uuid = @clientUuid AND is_archived = 0`,
-            { clientUuid: body.clientUuid }
+            `SELECT client_id FROM clients WHERE client_uuid = $1 AND is_archived = false`,
+            [body.clientUuid]
         );
         if (clientCheck.recordset.length === 0) {
             return bad(404, 'Client not found');
         }
 
         const alreadySaved = await executeQuery<{ doc_id: string }>(
-            `SELECT doc_id FROM documents WHERE doc_id = @docId`,
-            { docId: body.docId }
+            `SELECT doc_id FROM documents WHERE doc_id = $1`,
+            [body.docId]
         );
         if (alreadySaved.recordset.length > 0) {
             return bad(409, 'This upload was already confirmed');
         }
 
         // ---- Storage checks: the browser uploaded directly, so inspect what actually arrived ----
-        const blob = await verifyBlobExists(body.blobPath);
+        const blob = await verifyBlobExists(blobPath);
         if (!blob.exists) {
             return bad(400, 'The upload link may have expired. Please try again.');
         }
 
         const maxBytes = getMaxBytes();
         const rejectAndDelete = async (status: number, error: string, reason: string) => {
-            await deleteBlob(body.blobPath);
+            await deleteBlob(blobPath);
             ctx.log.warn(`Rejected upload ${body.docId} (${reason}); blob deleted`);
             return bad(status, error);
         };
@@ -185,12 +198,12 @@ const httpTrigger: AzureFunction = async function (
         }
 
         const ext = getExtension(cleanFilename(body.filename));
-        const head = await readBlobHead(body.blobPath, 16);
+        const head = await readBlobHead(blobPath, 16);
         if (!headMatchesExtension(head, ext)) {
             return rejectAndDelete(400, `The file contents do not match a .${ext} file`, 'content_mismatch');
         }
 
-        const actualHash = await computeBlobSha256(body.blobPath);
+        const actualHash = await computeBlobSha256(blobPath);
         if (actualHash.toLowerCase() !== body.sha256Hash.toLowerCase()) {
             return rejectAndDelete(400, 'The uploaded file does not match its checksum. Please upload it again', 'hash_mismatch');
         }
@@ -198,8 +211,8 @@ const httpTrigger: AzureFunction = async function (
         // Duplicate check: same client, same tax year, same file content
         const existing = await executeQuery<DocumentRecord>(
             `SELECT doc_id, filename, uploaded_at FROM documents
-             WHERE client_uuid = @clientUuid AND tax_year = @taxYear AND sha256_hash = @sha256Hash`,
-            { clientUuid: body.clientUuid, taxYear, sha256Hash: body.sha256Hash }
+             WHERE client_uuid = $1 AND tax_year = $2 AND sha256_hash = $3 AND is_archived = false`,
+            [body.clientUuid, taxYear, actualHash]
         );
 
         if (existing.recordset.length > 0) {
@@ -208,8 +221,12 @@ const httpTrigger: AzureFunction = async function (
                 status: 200,
                 body: {
                     duplicate: true,
-                    existingDoc: existing.recordset[0],
                     message: 'This file was already uploaded for this client and tax year',
+                    existingDoc: {
+                        doc_id: existing.recordset[0].doc_id,
+                        filename: existing.recordset[0].filename,
+                        uploaded_at: existing.recordset[0].uploaded_at,
+                    },
                 },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
@@ -218,16 +235,15 @@ const httpTrigger: AzureFunction = async function (
 
         // Same file already filed under a different tax year: still saved, but staff are told
         const otherYear = await executeQuery<DocumentRecord>(
-            `SELECT TOP 1 tax_year, filename, uploaded_at FROM documents
-             WHERE client_uuid = @clientUuid AND tax_year <> @taxYear AND sha256_hash = @sha256Hash
-             ORDER BY uploaded_at DESC`,
-            { clientUuid: body.clientUuid, taxYear, sha256Hash: body.sha256Hash }
+            `SELECT tax_year, filename, uploaded_at FROM documents
+             WHERE client_uuid = $1 AND tax_year <> $2 AND sha256_hash = $3 AND is_archived = false
+             ORDER BY uploaded_at DESC NULLS LAST LIMIT 1`,
+            [body.clientUuid, taxYear, actualHash]
         );
         const sameFileInOtherYear = otherYear.recordset[0]
             ? {
                   taxYear: otherYear.recordset[0].tax_year,
                   filename: otherYear.recordset[0].filename,
-                  uploadedAt: otherYear.recordset[0].uploaded_at,
               }
             : undefined;
 
@@ -239,26 +255,26 @@ const httpTrigger: AzureFunction = async function (
                 file_size, sha256_hash, uploaded_by
             )
             VALUES (
-                @docId, @clientUuid, @taxYear, @blobPath, @filename,
-                @fileSize, @sha256Hash, @uploadedBy
+                $1, $2, $3, $4, $5,
+                $6, $7, $8
             )`,
-            {
-                docId: body.docId,
-                clientUuid: body.clientUuid,
+            [
+                body.docId,
+                body.clientUuid,
                 taxYear,
-                blobPath: body.blobPath,
-                filename: cleanFilename(body.filename),
-                fileSize: blob.sizeBytes || 0,
-                sha256Hash: body.sha256Hash,
-                uploadedBy: staffIdentity,
-            }
+                blobPath,
+                cleanFilename(body.filename),
+                blob.sizeBytes || 0,
+                actualHash,
+                staffIdentity,
+            ]
         );
 
         ctx.log(`Document ${body.docId} saved for client ${body.clientUuid}`);
 
         ctx.res = {
             status: 201,
-            body: { docId: body.docId, message: 'Document recorded successfully', sameFileInOtherYear },
+            body: { message: 'Document recorded successfully', sameFileInOtherYear },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
     }
@@ -284,23 +300,24 @@ const httpTrigger: AzureFunction = async function (
         // checksum ("2022,2023"), worked out here so nothing extra is stored. It looks at
         // every year, even when taxYear narrows the list.
         let query = `
-            SELECT d.doc_id, d.client_uuid, d.tax_year, d.blob_path, d.filename,
-                   d.file_size, d.sha256_hash, d.uploaded_by, d.uploaded_at,
-                   (SELECT STRING_AGG(CAST(y.tax_year AS varchar(4)), ',') WITHIN GROUP (ORDER BY y.tax_year)
+            SELECT d.doc_id, d.tax_year, d.filename, d.uploaded_at,
+                   (SELECT string_agg(y.tax_year::text, ',' ORDER BY y.tax_year)
                       FROM (SELECT DISTINCT o.tax_year FROM documents o
                              WHERE o.client_uuid = d.client_uuid
+                               AND o.is_archived = false
                                AND o.sha256_hash = d.sha256_hash
                                AND o.tax_year <> d.tax_year) y) AS also_in_years
             FROM documents d
-            WHERE d.client_uuid = @clientUuid
-              AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = d.client_uuid AND c.is_archived = 0)`;
+            WHERE d.client_uuid = $1 AND d.is_archived = false
+              AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = d.client_uuid AND c.is_archived = false)`;
 
-        const params: Record<string, any> = { clientUuid };
+        const params: unknown[] = [clientUuid];
 
         if (taxYear) {
-            query += ` AND d.tax_year = @taxYear`;
-            params.taxYear = parseInt(taxYear, 10);
-            if (!Number.isInteger(params.taxYear)) {
+            query += ` AND d.tax_year = $2`;
+            const year = parseInt(taxYear, 10);
+            params.push(year);
+            if (!Number.isInteger(year)) {
                 ctx.res = {
                     status: 400,
                     body: { error: 'taxYear must be a whole number' },
@@ -310,7 +327,7 @@ const httpTrigger: AzureFunction = async function (
             }
         }
 
-        query += ` ORDER BY d.uploaded_at DESC`;
+        query += ` ORDER BY d.uploaded_at DESC NULLS LAST`;
 
         const result = await executeQuery<DocumentRecord & { also_in_years?: string | null }>(query, params);
 
@@ -319,9 +336,12 @@ const httpTrigger: AzureFunction = async function (
         ctx.res = {
             status: 200,
             body: {
-                documents: result.recordset.map(({ also_in_years, ...doc }) => ({
-                    ...doc,
-                    also_in_years: parseYearList(also_in_years),
+                documents: result.recordset.map(doc => ({
+                    doc_id: doc.doc_id,
+                    tax_year: doc.tax_year,
+                    filename: doc.filename,
+                    uploaded_at: doc.uploaded_at,
+                    also_in_years: parseYearList(doc.also_in_years),
                 })),
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -341,11 +361,11 @@ const httpTrigger: AzureFunction = async function (
             return;
         }
         const result = await executeQuery<DocumentRecord>(
-            `SELECT doc_id, client_uuid, tax_year, blob_path, filename,
-                    file_size, sha256_hash, uploaded_by, uploaded_at
+            `SELECT doc_id
              FROM documents
-             WHERE doc_id = @docId`,
-            { docId: id }
+             WHERE doc_id = $1 AND is_archived = false
+               AND EXISTS (SELECT 1 FROM clients c WHERE c.client_uuid = documents.client_uuid AND c.is_archived = false)`,
+            [id]
         );
 
         if (result.recordset.length === 0) {
@@ -359,7 +379,7 @@ const httpTrigger: AzureFunction = async function (
 
         ctx.res = {
             status: 200,
-            body: result.recordset[0],
+            body: {},
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         };
     }

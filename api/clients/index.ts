@@ -66,6 +66,9 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+const createEmailConflict = 'A client with this email already exists';
+const updateEmailConflict = 'Another client with this email already exists';
+
 /**
  * Main HTTP trigger handler
  */
@@ -131,6 +134,16 @@ const httpTrigger: AzureFunction = async function (
         }
 
     } catch (error) {
+        const pgError = error as { code?: string; constraint?: string } | null;
+        if ((req.method === 'POST' || req.method === 'PUT') && pgError?.code === '23505'
+            && (pgError.constraint === 'uq_clients_email_active' || pgError.constraint === 'uq_clients_email')) {
+            context.res = {
+                status: 409,
+                body: { error: req.method === 'POST' ? createEmailConflict : updateEmailConflict },
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            };
+            return;
+        }
         serverError(context, 'Clients endpoint error', error, corsHeaders);
     }
 };
@@ -152,28 +165,27 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
 
     // Build dynamic WHERE clause
     const conditions: string[] = [];
-    const params: Record<string, any> = {};
+    const params: unknown[] = [];
 
     // SOFT DELETE: Only show non-archived clients
-    conditions.push('c.is_archived = 0');
+    conditions.push('c.is_archived = false');
 
     // Search filter - searches across name, email, and business name
     if (search) {
+        const position = params.push(`%${search}%`);
         conditions.push(`(
-            c.first_name LIKE @search 
-            OR c.last_name LIKE @search 
-            OR c.email LIKE @search 
-            OR c.business_name LIKE @search
-            OR CONCAT(c.first_name, ' ', c.last_name) LIKE @search
+            c.first_name ILIKE $${position}
+            OR c.last_name ILIKE $${position}
+            OR c.email ILIKE $${position}
+            OR c.business_name ILIKE $${position}
+            OR CONCAT(c.first_name, ' ', c.last_name) ILIKE $${position}
         )`);
-        params.search = `%${search}%`;
         context.log(`Searching for: ${search}`);
     }
 
     // Status filter
     if (status) {
-        conditions.push('c.sync_status = @status');
-        params.status = status;
+        conditions.push(`c.sync_status = $${params.push(status)}`);
         context.log(`Filtering by status: ${status}`);
     }
 
@@ -187,32 +199,26 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
     let query = `
         SELECT 
             c.client_id,
-            c.client_uuid,
             c.first_name,
             c.last_name,
             c.business_name,
             c.email,
             c.phone_number,
             c.account_type,
-            c.fiscal_year_start_date,
-            c.state,
-            c.sync_status,
-            c.last_synced,
-            c.created_at,
-            ISNULL(item_counts.item_count, 0) AS item_count,
-            ISNULL(item_counts.items_needing_attention, 0) AS items_needing_attention
+            COALESCE(item_counts.item_count, 0) AS item_count,
+            COALESCE(item_counts.items_needing_attention, 0) AS items_needing_attention
         FROM clients c
         LEFT JOIN (
             SELECT 
                 client_id,
-                COUNT(*) AS item_count,
+                COUNT(*)::integer AS item_count,
                 SUM(CASE 
                     WHEN status IN ('login_required', 'needs_update', 'error') 
-                      OR has_sync_updates = 1 
+                      OR has_sync_updates = true
                     THEN 1 ELSE 0 
-                END) AS items_needing_attention
+                END)::integer AS items_needing_attention
             FROM items
-            WHERE is_archived = 0
+            WHERE is_archived = false
             GROUP BY client_id
         ) item_counts ON item_counts.client_id = c.client_id
         ${whereClause}
@@ -236,13 +242,17 @@ async function listClients(context: Context, req: HttpRequest): Promise<void> {
     context.res = {
         status: 200,
         body: { 
-            clients: result.recordset,
-            count: result.recordset.length,
-            filters: {
-                search: search || null,
-                status: status || null,
-                hasIssues: hasIssues || null,
-            },
+            clients: result.recordset.map(client => ({
+                client_id: client.client_id,
+                first_name: client.first_name,
+                last_name: client.last_name,
+                business_name: client.business_name,
+                email: client.email,
+                phone_number: client.phone_number,
+                account_type: client.account_type,
+                item_count: client.item_count,
+                items_needing_attention: client.items_needing_attention,
+            })),
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
@@ -268,20 +278,10 @@ async function getClient(context: Context, clientId: number): Promise<void> {
             phone_number,
             account_type,
             fiscal_year_start_date,
-            state,
-            federal_effective_tax_rate,
-            state_effective_tax_rate,
-            self_employment_tax_rate,
-            blended_effective_tax_rate,
-            target_tax_savings_percent,
-            income_type,
-            sync_status,
-            last_synced,
-            created_at,
-            updated_at
+            state
         FROM clients
-        WHERE client_id = @clientId AND is_archived = 0`,
-        { clientId }
+        WHERE client_id = $1 AND is_archived = false`,
+        [clientId]
     );
 
     if (result.recordset.length === 0) {
@@ -293,9 +293,21 @@ async function getClient(context: Context, clientId: number): Promise<void> {
         return;
     }
 
+    const client = result.recordset[0];
     context.res = {
         status: 200,
-        body: result.recordset[0],
+        body: {
+            client_id: client.client_id,
+            client_uuid: client.client_uuid,
+            first_name: client.first_name,
+            last_name: client.last_name,
+            business_name: client.business_name,
+            email: client.email,
+            phone_number: client.phone_number,
+            account_type: client.account_type,
+            fiscal_year_start_date: client.fiscal_year_start_date,
+            state: client.state,
+        },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -335,15 +347,15 @@ async function createClient(context: Context, body: any): Promise<void> {
 
     // Check for duplicate email (only among non-archived)
     const existingResult = await executeQuery<{ client_id: number }>(
-        `SELECT client_id FROM clients WHERE email = @email AND is_archived = 0`,
-        { email: body.email.toLowerCase().trim() }
+        `SELECT client_id FROM clients WHERE email = $1 AND is_archived = false`,
+        [body.email.toLowerCase().trim()]
     );
 
     if (existingResult.recordset.length > 0) {
         context.res = {
             status: 409,
             body: { 
-                error: 'A client with this email already exists',
+                error: createEmailConflict,
                 existing_client_id: existingResult.recordset[0].client_id,
             },
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -359,22 +371,22 @@ async function createClient(context: Context, body: any): Promise<void> {
             client_uuid, first_name, last_name, business_name, email, phone_number,
             account_type, fiscal_year_start_date, state
         )
-        OUTPUT INSERTED.client_id, INSERTED.client_uuid
         VALUES (
-            @clientUuid, @firstName, @lastName, @businessName, @email, @phoneNumber,
-            @accountType, @fiscalYearStartDate, @state
-        )`,
-        {
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9
+        )
+        RETURNING client_id, client_uuid`,
+        [
             clientUuid,
-            firstName: body.first_name.trim(),
-            lastName: body.last_name.trim(),
-            businessName: body.business_name?.trim() || null,
-            email: body.email.toLowerCase().trim(),
-            phoneNumber: body.phone_number?.trim() || null,
-            accountType: body.account_type,
-            fiscalYearStartDate: body.fiscal_year_start_date,
-            state: body.state.toUpperCase(),
-        }
+            body.first_name.trim(),
+            body.last_name.trim(),
+            body.business_name?.trim() || null,
+            body.email.toLowerCase().trim(),
+            body.phone_number?.trim() || null,
+            body.account_type,
+            body.fiscal_year_start_date,
+            body.state.toUpperCase(),
+        ]
     );
 
     const newClientId = insertResult.recordset[0].client_id;
@@ -385,7 +397,6 @@ async function createClient(context: Context, body: any): Promise<void> {
         status: 201,
         body: {
             client_id: newClientId,
-            client_uuid: newClientUuid,
             message: 'Client created successfully',
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -408,8 +419,8 @@ async function updateClient(
 
     // Check client exists and is not archived
     const existingResult = await executeQuery<{ client_id: number }>(
-        `SELECT client_id FROM clients WHERE client_id = @clientId AND is_archived = 0`,
-        { clientId }
+        `SELECT client_id FROM clients WHERE client_id = $1 AND is_archived = false`,
+        [clientId]
     );
 
     if (existingResult.recordset.length === 0) {
@@ -424,14 +435,14 @@ async function updateClient(
     // If updating email, check for duplicates (only among non-archived)
     if (body?.email) {
         const emailCheck = await executeQuery<{ client_id: number }>(
-            `SELECT client_id FROM clients WHERE email = @email AND client_id != @clientId AND is_archived = 0`,
-            { email: body.email.toLowerCase().trim(), clientId }
+            `SELECT client_id FROM clients WHERE email = $1 AND client_id != $2 AND is_archived = false`,
+            [body.email.toLowerCase().trim(), clientId]
         );
         
         if (emailCheck.recordset.length > 0) {
             context.res = {
                 status: 409,
-                body: { error: 'Another client with this email already exists' },
+                body: { error: updateEmailConflict },
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             };
             return;
@@ -440,7 +451,7 @@ async function updateClient(
 
     // Build dynamic update query
     const updateFields: string[] = [];
-    const params: Record<string, any> = { clientId };
+    const params: unknown[] = [clientId];
 
     // Map of allowed fields to their database column names
     const allowedFields: Record<string, string> = {
@@ -463,10 +474,6 @@ async function updateClient(
 
     for (const [jsonField, dbColumn] of Object.entries(allowedFields)) {
         if (body?.[jsonField] !== undefined) {
-            // Create a safe parameter name (remove underscores for SQL param)
-            const paramName = jsonField.replace(/_/g, '');
-            updateFields.push(`${dbColumn} = @${paramName}`);
-            
             // Apply transformations for specific fields
             let value = body[jsonField];
             if (jsonField === 'email' && value) {
@@ -477,7 +484,7 @@ async function updateClient(
                 value = value.trim();
             }
             
-            params[paramName] = value;
+            updateFields.push(`${dbColumn} = $${params.push(value)}`);
         }
     }
 
@@ -491,10 +498,10 @@ async function updateClient(
     }
 
     // Add updated_at timestamp
-    updateFields.push('updated_at = GETDATE()');
+    updateFields.push('updated_at = now()');
 
     await executeQuery(
-        `UPDATE clients SET ${updateFields.join(', ')} WHERE client_id = @clientId`,
+        `UPDATE clients SET ${updateFields.join(', ')} WHERE client_id = $1`,
         params
     );
 
@@ -502,10 +509,7 @@ async function updateClient(
 
     context.res = {
         status: 200,
-        body: { 
-            message: 'Client updated successfully',
-            client_id: clientId,
-        },
+        body: { message: 'Client updated successfully' },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };
 }
@@ -533,8 +537,8 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
 
     // Check client exists
     const existingResult = await executeQuery<{ client_id: number; first_name: string; last_name: string }>(
-        `SELECT client_id, first_name, last_name FROM clients WHERE client_id = @clientId AND is_archived = 0`,
-        { clientId }
+        `SELECT client_id, first_name, last_name FROM clients WHERE client_id = $1 AND is_archived = false`,
+        [clientId]
     );
 
     if (existingResult.recordset.length === 0) {
@@ -546,22 +550,14 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
         return;
     }
 
-    const client = existingResult.recordset[0];
     context.log(`Archiving client ID ${clientId}`);
 
     const itemsResult = await executeQuery<{ item_id: number }>(
-        `SELECT item_id FROM items WHERE client_id = @clientId AND is_archived = 0`,
-        { clientId }
+        `SELECT item_id FROM items WHERE client_id = $1 AND is_archived = false`,
+        [clientId]
     );
 
-    const deleteCounts = {
-        transactions: 0,
-        accounts: 0,
-        items: 0,
-        link_tokens: 0,
-        webhook_logs: 0,
-    };
-    const plaid = { requested: 0, removed: 0, failed: 0 };
+    let failed = 0;
 
     // One connection at a time, so one failure does not stop the others.
     for (const row of itemsResult.recordset) {
@@ -570,18 +566,13 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
             reason: 'client_archived',
         });
         if (!result.found) continue;
-        deleteCounts.items += 1;
-        deleteCounts.accounts += result.accounts;
-        deleteCounts.transactions += result.transactions;
-        plaid.requested += 1;
-        if (result.plaidRemoval === 'removed') plaid.removed += 1;
-        else plaid.failed += 1;
+        if (result.plaidRemoval !== 'removed') failed++;
     }
 
     // The client is archived last, so a failure above can be retried.
     await executeQuery(
-        `UPDATE clients SET is_archived = 1, updated_at = GETDATE() WHERE client_id = @clientId`,
-        { clientId }
+        `UPDATE clients SET is_archived = true, updated_at = now() WHERE client_id = $1`,
+        [clientId]
     );
 
     context.log(`Client ${clientId} archived successfully`);
@@ -590,11 +581,7 @@ async function deleteClient(context: Context, clientId: number): Promise<void> {
         status: 200,
         body: {
             message: 'Client and all related data deleted successfully',
-            client_id: clientId,
-            client_name: `${client.first_name} ${client.last_name}`,
-            deleted: deleteCounts,
-            plaid_removal: plaid,
-            warning: plaidWarning(plaid.failed),
+            warning: plaidWarning(failed),
         },
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     };

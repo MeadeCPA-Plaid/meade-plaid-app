@@ -88,7 +88,7 @@ describe('DocumentDropzone', () => {
 
     it('tells staff when a saved file is already filed under another year', async () => {
         mockUpload.mockImplementation(async (_c: string, _f: File[], _y: number, done: Function) => {
-            done(0, { filename: 'w2.pdf', docId: 'd1', duplicate: false, sameFileInOtherYear: { taxYear: 2022, filename: 'w2-old.pdf', uploadedAt: '2026-01-01T00:00:00Z' } });
+            done(0, { filename: 'w2.pdf', docId: 'd1', duplicate: false, sameFileInOtherYear: { taxYear: 2022, filename: 'w2-old.pdf' } });
             return [];
         });
         const { chooseYear, drop, getByText } = setup();

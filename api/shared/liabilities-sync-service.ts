@@ -80,8 +80,8 @@ export async function syncLiabilitiesForItem(
 
         // 4. Update item's last sync time
         await executeQuery(
-            `UPDATE items SET liabilities_last_successful_update = GETDATE(), liabilities_error_code = NULL, updated_at = GETDATE() WHERE item_id = @itemId`,
-            { itemId }
+            `UPDATE items SET liabilities_last_successful_update = now(), liabilities_error_code = NULL, updated_at = now() WHERE item_id = $1`,
+            [itemId]
         );
 
         result.success = true;
@@ -97,8 +97,8 @@ export async function syncLiabilitiesForItem(
             result.error = 'PRODUCTS_NOT_SUPPORTED';
             // Store error on item so frontend knows liabilities aren't available
             await executeQuery(
-                `UPDATE items SET liabilities_error_code = @errorCode, updated_at = GETDATE() WHERE item_id = @itemId`,
-                { itemId, errorCode: 'PRODUCTS_NOT_SUPPORTED' }
+                `UPDATE items SET liabilities_error_code = $1, updated_at = now() WHERE item_id = $2`,
+                ['PRODUCTS_NOT_SUPPORTED', itemId]
             );
             context.log(`Liabilities sync: Institution does not support liabilities product`);
         } else {
@@ -106,8 +106,8 @@ export async function syncLiabilitiesForItem(
             // Store other errors too
             if (plaidErrorCode) {
                 await executeQuery(
-                    `UPDATE items SET liabilities_error_code = @errorCode, updated_at = GETDATE() WHERE item_id = @itemId`,
-                    { itemId, errorCode: plaidErrorCode }
+                    `UPDATE items SET liabilities_error_code = $1, updated_at = now() WHERE item_id = $2`,
+                    [plaidErrorCode, itemId]
                 );
             }
         }
@@ -122,8 +122,8 @@ export async function syncLiabilitiesForItem(
 
 async function getAccountMapping(itemId: number): Promise<Map<string, number>> {
     const accounts = await executeQuery<AccountMapping>(
-        `SELECT account_id, plaid_account_id FROM accounts WHERE item_id = @itemId AND is_active = 1`,
-        { itemId }
+        `SELECT account_id, plaid_account_id FROM accounts WHERE item_id = $1 AND is_active = true`,
+        [itemId]
     );
 
     const map = new Map<string, number>();
@@ -161,8 +161,8 @@ async function processCreditCards(
 
         // Check if exists
         const existing = await executeQuery<{ credit_liability_id: number }>(
-            `SELECT credit_liability_id FROM liabilities_credit WHERE account_id = @accountId AND is_archived = 0`,
-            { accountId }
+            `SELECT credit_liability_id FROM liabilities_credit WHERE account_id = $1 AND is_archived = false`,
+            [accountId]
         );
 
         if (existing.recordset.length > 0) {
@@ -179,14 +179,13 @@ async function processCreditCards(
     // Soft delete any credit liabilities for this item that weren't in the response
     if (processedAccountIds.length > 0) {
         const removed = await executeQuery(
-            `UPDATE lc
-             SET lc.is_archived = 1, lc.archived_at = GETDATE(), lc.archive_reason = 'not_in_plaid_response'
-             FROM liabilities_credit lc
-             JOIN accounts a ON lc.account_id = a.account_id
-             WHERE a.item_id = @itemId 
-               AND lc.is_archived = 0 
-               AND lc.account_id NOT IN (${processedAccountIds.join(',')})`,
-            { itemId }
+            `UPDATE liabilities_credit lc
+             SET is_archived = true, archived_at = now(), archive_reason = 'not_in_plaid_response'
+             FROM accounts a
+             WHERE lc.account_id = a.account_id AND a.item_id = $1
+               AND lc.is_archived = false
+               AND lc.account_id <> ALL($2::integer[])`,
+            [itemId, processedAccountIds]
         );
         stats.removed = removed.rowsAffected?.[0] || 0;
     }
@@ -201,22 +200,22 @@ async function insertCreditCard(accountId: number, cc: CreditCardLiability): Pro
             last_statement_balance, last_statement_issue_date,
             minimum_payment_amount, next_payment_due_date
         )
-        OUTPUT INSERTED.credit_liability_id
         VALUES (
-            @accountId, @isOverdue, @lastPaymentAmount, @lastPaymentDate,
-            @lastStatementBalance, @lastStatementIssueDate,
-            @minimumPaymentAmount, @nextPaymentDueDate
-        )`,
-        {
+            $1, $2, $3, $4,
+            $5, $6,
+            $7, $8
+        )
+        RETURNING credit_liability_id`,
+        [
             accountId,
-            isOverdue: cc.is_overdue || false,
-            lastPaymentAmount: cc.last_payment_amount,
-            lastPaymentDate: cc.last_payment_date,
-            lastStatementBalance: cc.last_statement_balance,
-            lastStatementIssueDate: cc.last_statement_issue_date,
-            minimumPaymentAmount: cc.minimum_payment_amount,
-            nextPaymentDueDate: cc.next_payment_due_date,
-        }
+            cc.is_overdue || false,
+            cc.last_payment_amount,
+            cc.last_payment_date,
+            cc.last_statement_balance,
+            cc.last_statement_issue_date,
+            cc.minimum_payment_amount,
+            cc.next_payment_due_date,
+        ]
     );
 
     const creditLiabilityId = result.recordset[0].credit_liability_id;
@@ -229,14 +228,14 @@ async function insertCreditCard(accountId: number, cc: CreditCardLiability): Pro
                     credit_liability_id, apr_percentage, apr_type,
                     balance_subject_to_apr, interest_charge_amount
                 )
-                VALUES (@creditLiabilityId, @aprPercentage, @aprType, @balanceSubject, @interestCharge)`,
-                {
+                VALUES ($1, $2, $3, $4, $5)`,
+                [
                     creditLiabilityId,
-                    aprPercentage: apr.apr_percentage,
-                    aprType: apr.apr_type,
-                    balanceSubject: apr.balance_subject_to_apr,
-                    interestCharge: apr.interest_charge_amount,
-                }
+                    apr.apr_percentage,
+                    apr.apr_type,
+                    apr.balance_subject_to_apr,
+                    apr.interest_charge_amount,
+                ]
             );
         }
     }
@@ -247,31 +246,31 @@ async function insertCreditCard(accountId: number, cc: CreditCardLiability): Pro
 async function updateCreditCard(creditLiabilityId: number, cc: CreditCardLiability): Promise<void> {
     await executeQuery(
         `UPDATE liabilities_credit SET
-            is_overdue = @isOverdue,
-            last_payment_amount = @lastPaymentAmount,
-            last_payment_date = @lastPaymentDate,
-            last_statement_balance = @lastStatementBalance,
-            last_statement_issue_date = @lastStatementIssueDate,
-            minimum_payment_amount = @minimumPaymentAmount,
-            next_payment_due_date = @nextPaymentDueDate,
-            updated_at = GETDATE()
-        WHERE credit_liability_id = @creditLiabilityId`,
-        {
+            is_overdue = $1,
+            last_payment_amount = $2,
+            last_payment_date = $3,
+            last_statement_balance = $4,
+            last_statement_issue_date = $5,
+            minimum_payment_amount = $6,
+            next_payment_due_date = $7,
+            updated_at = now()
+        WHERE credit_liability_id = $8`,
+        [
+            cc.is_overdue || false,
+            cc.last_payment_amount,
+            cc.last_payment_date,
+            cc.last_statement_balance,
+            cc.last_statement_issue_date,
+            cc.minimum_payment_amount,
+            cc.next_payment_due_date,
             creditLiabilityId,
-            isOverdue: cc.is_overdue || false,
-            lastPaymentAmount: cc.last_payment_amount,
-            lastPaymentDate: cc.last_payment_date,
-            lastStatementBalance: cc.last_statement_balance,
-            lastStatementIssueDate: cc.last_statement_issue_date,
-            minimumPaymentAmount: cc.minimum_payment_amount,
-            nextPaymentDueDate: cc.next_payment_due_date,
-        }
+        ]
     );
 
     // Replace APRs (delete and re-insert)
     await executeQuery(
-        `DELETE FROM liabilities_credit_aprs WHERE credit_liability_id = @creditLiabilityId`,
-        { creditLiabilityId }
+        `DELETE FROM liabilities_credit_aprs WHERE credit_liability_id = $1`,
+        [creditLiabilityId]
     );
 
     if (cc.aprs && cc.aprs.length > 0) {
@@ -281,14 +280,14 @@ async function updateCreditCard(creditLiabilityId: number, cc: CreditCardLiabili
                     credit_liability_id, apr_percentage, apr_type,
                     balance_subject_to_apr, interest_charge_amount
                 )
-                VALUES (@creditLiabilityId, @aprPercentage, @aprType, @balanceSubject, @interestCharge)`,
-                {
+                VALUES ($1, $2, $3, $4, $5)`,
+                [
                     creditLiabilityId,
-                    aprPercentage: apr.apr_percentage,
-                    aprType: apr.apr_type,
-                    balanceSubject: apr.balance_subject_to_apr,
-                    interestCharge: apr.interest_charge_amount,
-                }
+                    apr.apr_percentage,
+                    apr.apr_type,
+                    apr.balance_subject_to_apr,
+                    apr.interest_charge_amount,
+                ]
             );
         }
     }
@@ -322,8 +321,8 @@ async function processStudentLoans(
 
         // Check if exists
         const existing = await executeQuery<{ student_liability_id: number }>(
-            `SELECT student_liability_id FROM liabilities_student WHERE account_id = @accountId AND is_archived = 0`,
-            { accountId }
+            `SELECT student_liability_id FROM liabilities_student WHERE account_id = $1 AND is_archived = false`,
+            [accountId]
         );
 
         if (existing.recordset.length > 0) {
@@ -338,14 +337,13 @@ async function processStudentLoans(
     // Soft delete removed
     if (processedAccountIds.length > 0) {
         const removed = await executeQuery(
-            `UPDATE ls
-             SET ls.is_archived = 1, ls.archived_at = GETDATE(), ls.archive_reason = 'not_in_plaid_response'
-             FROM liabilities_student ls
-             JOIN accounts a ON ls.account_id = a.account_id
-             WHERE a.item_id = @itemId 
-               AND ls.is_archived = 0 
-               AND ls.account_id NOT IN (${processedAccountIds.join(',')})`,
-            { itemId }
+            `UPDATE liabilities_student ls
+             SET is_archived = true, archived_at = now(), archive_reason = 'not_in_plaid_response'
+             FROM accounts a
+             WHERE ls.account_id = a.account_id AND a.item_id = $1
+               AND ls.is_archived = false
+               AND ls.account_id <> ALL($2::integer[])`,
+            [itemId, processedAccountIds]
         );
         stats.removed = removed.rowsAffected?.[0] || 0;
     }
@@ -370,98 +368,98 @@ async function insertStudentLoan(accountId: number, loan: StudentLoan): Promise<
             disbursement_dates
         )
         VALUES (
-            @accountId, @accountNumber, @loanName,
-            @originationDate, @originationPrincipal, @expectedPayoff,
-            @guarantor, @interestRate,
-            @loanStatusType, @loanStatusEndDate,
-            @repaymentPlanType, @repaymentPlanDesc,
-            @outstandingInterest,
-            @isOverdue, @lastPaymentAmount, @lastPaymentDate,
-            @minimumPayment, @nextPaymentDueDate,
-            @ytdInterest, @ytdPrincipal,
-            @servicerCity, @servicerCountry,
-            @servicerPostal, @servicerRegion, @servicerStreet,
-            @disbursementDates
+            $1, $2, $3,
+            $4, $5, $6,
+            $7, $8,
+            $9, $10,
+            $11, $12,
+            $13,
+            $14, $15, $16,
+            $17, $18,
+            $19, $20,
+            $21, $22,
+            $23, $24, $25,
+            $26
         )`,
-        {
+        [
             accountId,
-            accountNumber: loan.account_number,
-            loanName: loan.loan_name,
-            originationDate: loan.origination_date,
-            originationPrincipal: loan.origination_principal_amount,
-            expectedPayoff: loan.expected_payoff_date,
-            guarantor: loan.guarantor,
-            interestRate: loan.interest_rate_percentage,
-            loanStatusType: loan.loan_status?.type,
-            loanStatusEndDate: loan.loan_status?.end_date,
-            repaymentPlanType: loan.repayment_plan?.type,
-            repaymentPlanDesc: loan.repayment_plan?.description,
-            outstandingInterest: loan.outstanding_interest_amount,
-            isOverdue: loan.is_overdue || false,
-            lastPaymentAmount: loan.last_payment_amount,
-            lastPaymentDate: loan.last_payment_date,
-            minimumPayment: loan.minimum_payment_amount,
-            nextPaymentDueDate: loan.next_payment_due_date,
-            ytdInterest: loan.ytd_interest_paid,
-            ytdPrincipal: loan.ytd_principal_paid,
-            servicerCity: loan.servicer_address?.city,
-            servicerCountry: loan.servicer_address?.country,
-            servicerPostal: loan.servicer_address?.postal_code,
-            servicerRegion: loan.servicer_address?.region,
-            servicerStreet: loan.servicer_address?.street,
-            disbursementDates: loan.disbursement_dates ? JSON.stringify(loan.disbursement_dates) : null,
-        }
+            loan.account_number,
+            loan.loan_name,
+            loan.origination_date,
+            loan.origination_principal_amount,
+            loan.expected_payoff_date,
+            loan.guarantor,
+            loan.interest_rate_percentage,
+            loan.loan_status?.type,
+            loan.loan_status?.end_date,
+            loan.repayment_plan?.type,
+            loan.repayment_plan?.description,
+            loan.outstanding_interest_amount,
+            loan.is_overdue || false,
+            loan.last_payment_amount,
+            loan.last_payment_date,
+            loan.minimum_payment_amount,
+            loan.next_payment_due_date,
+            loan.ytd_interest_paid,
+            loan.ytd_principal_paid,
+            loan.servicer_address?.city,
+            loan.servicer_address?.country,
+            loan.servicer_address?.postal_code,
+            loan.servicer_address?.region,
+            loan.servicer_address?.street,
+            loan.disbursement_dates ? JSON.stringify(loan.disbursement_dates) : null,
+        ]
     );
 }
 
 async function updateStudentLoan(studentLiabilityId: number, loan: StudentLoan): Promise<void> {
     await executeQuery(
         `UPDATE liabilities_student SET
-            account_number = @accountNumber, loan_name = @loanName,
-            origination_date = @originationDate, origination_principal_amount = @originationPrincipal,
-            expected_payoff_date = @expectedPayoff, guarantor = @guarantor,
-            interest_rate_percentage = @interestRate,
-            loan_status_type = @loanStatusType, loan_status_end_date = @loanStatusEndDate,
-            repayment_plan_type = @repaymentPlanType, repayment_plan_description = @repaymentPlanDesc,
-            outstanding_interest_amount = @outstandingInterest,
-            is_overdue = @isOverdue, last_payment_amount = @lastPaymentAmount,
-            last_payment_date = @lastPaymentDate, minimum_payment_amount = @minimumPayment,
-            next_payment_due_date = @nextPaymentDueDate,
-            ytd_interest_paid = @ytdInterest, ytd_principal_paid = @ytdPrincipal,
-            servicer_address_city = @servicerCity, servicer_address_country = @servicerCountry,
-            servicer_address_postal_code = @servicerPostal, servicer_address_region = @servicerRegion,
-            servicer_address_street = @servicerStreet,
-            disbursement_dates = @disbursementDates,
-            updated_at = GETDATE()
-        WHERE student_liability_id = @studentLiabilityId`,
-        {
+            account_number = $1, loan_name = $2,
+            origination_date = $3, origination_principal_amount = $4,
+            expected_payoff_date = $5, guarantor = $6,
+            interest_rate_percentage = $7,
+            loan_status_type = $8, loan_status_end_date = $9,
+            repayment_plan_type = $10, repayment_plan_description = $11,
+            outstanding_interest_amount = $12,
+            is_overdue = $13, last_payment_amount = $14,
+            last_payment_date = $15, minimum_payment_amount = $16,
+            next_payment_due_date = $17,
+            ytd_interest_paid = $18, ytd_principal_paid = $19,
+            servicer_address_city = $20, servicer_address_country = $21,
+            servicer_address_postal_code = $22, servicer_address_region = $23,
+            servicer_address_street = $24,
+            disbursement_dates = $25,
+            updated_at = now()
+        WHERE student_liability_id = $26`,
+        [
+            loan.account_number,
+            loan.loan_name,
+            loan.origination_date,
+            loan.origination_principal_amount,
+            loan.expected_payoff_date,
+            loan.guarantor,
+            loan.interest_rate_percentage,
+            loan.loan_status?.type,
+            loan.loan_status?.end_date,
+            loan.repayment_plan?.type,
+            loan.repayment_plan?.description,
+            loan.outstanding_interest_amount,
+            loan.is_overdue || false,
+            loan.last_payment_amount,
+            loan.last_payment_date,
+            loan.minimum_payment_amount,
+            loan.next_payment_due_date,
+            loan.ytd_interest_paid,
+            loan.ytd_principal_paid,
+            loan.servicer_address?.city,
+            loan.servicer_address?.country,
+            loan.servicer_address?.postal_code,
+            loan.servicer_address?.region,
+            loan.servicer_address?.street,
+            loan.disbursement_dates ? JSON.stringify(loan.disbursement_dates) : null,
             studentLiabilityId,
-            accountNumber: loan.account_number,
-            loanName: loan.loan_name,
-            originationDate: loan.origination_date,
-            originationPrincipal: loan.origination_principal_amount,
-            expectedPayoff: loan.expected_payoff_date,
-            guarantor: loan.guarantor,
-            interestRate: loan.interest_rate_percentage,
-            loanStatusType: loan.loan_status?.type,
-            loanStatusEndDate: loan.loan_status?.end_date,
-            repaymentPlanType: loan.repayment_plan?.type,
-            repaymentPlanDesc: loan.repayment_plan?.description,
-            outstandingInterest: loan.outstanding_interest_amount,
-            isOverdue: loan.is_overdue || false,
-            lastPaymentAmount: loan.last_payment_amount,
-            lastPaymentDate: loan.last_payment_date,
-            minimumPayment: loan.minimum_payment_amount,
-            nextPaymentDueDate: loan.next_payment_due_date,
-            ytdInterest: loan.ytd_interest_paid,
-            ytdPrincipal: loan.ytd_principal_paid,
-            servicerCity: loan.servicer_address?.city,
-            servicerCountry: loan.servicer_address?.country,
-            servicerPostal: loan.servicer_address?.postal_code,
-            servicerRegion: loan.servicer_address?.region,
-            servicerStreet: loan.servicer_address?.street,
-            disbursementDates: loan.disbursement_dates ? JSON.stringify(loan.disbursement_dates) : null,
-        }
+        ]
     );
 }
 
@@ -492,8 +490,8 @@ async function processMortgages(
         processedAccountIds.push(accountId);
 
         const existing = await executeQuery<{ mortgage_liability_id: number }>(
-            `SELECT mortgage_liability_id FROM liabilities_mortgage WHERE account_id = @accountId AND is_archived = 0`,
-            { accountId }
+            `SELECT mortgage_liability_id FROM liabilities_mortgage WHERE account_id = $1 AND is_archived = false`,
+            [accountId]
         );
 
         if (existing.recordset.length > 0) {
@@ -508,14 +506,13 @@ async function processMortgages(
     // Soft delete removed
     if (processedAccountIds.length > 0) {
         const removed = await executeQuery(
-            `UPDATE lm
-             SET lm.is_archived = 1, lm.archived_at = GETDATE(), lm.archive_reason = 'not_in_plaid_response'
-             FROM liabilities_mortgage lm
-             JOIN accounts a ON lm.account_id = a.account_id
-             WHERE a.item_id = @itemId 
-               AND lm.is_archived = 0 
-               AND lm.account_id NOT IN (${processedAccountIds.join(',')})`,
-            { itemId }
+            `UPDATE liabilities_mortgage lm
+             SET is_archived = true, archived_at = now(), archive_reason = 'not_in_plaid_response'
+             FROM accounts a
+             WHERE lm.account_id = a.account_id AND a.item_id = $1
+               AND lm.is_archived = false
+               AND lm.account_id <> ALL($2::integer[])`,
+            [itemId, processedAccountIds]
         );
         stats.removed = removed.rowsAffected?.[0] || 0;
     }
@@ -538,91 +535,91 @@ async function insertMortgage(accountId: number, m: MortgageLiability): Promise<
             ytd_interest_paid, ytd_principal_paid
         )
         VALUES (
-            @accountId, @accountNumber, @loanType, @loanTerm,
-            @originationDate, @originationPrincipal, @maturityDate,
-            @interestRate, @interestRateType,
-            @propCity, @propCountry, @propPostal, @propRegion, @propStreet,
-            @hasPmi, @hasPrepayPenalty, @escrowBalance,
-            @currentLateFee, @pastDueAmount,
-            @lastPaymentAmount, @lastPaymentDate,
-            @nextMonthlyPayment, @nextPaymentDueDate,
-            @ytdInterest, @ytdPrincipal
+            $1, $2, $3, $4,
+            $5, $6, $7,
+            $8, $9,
+            $10, $11, $12, $13, $14,
+            $15, $16, $17,
+            $18, $19,
+            $20, $21,
+            $22, $23,
+            $24, $25
         )`,
-        {
+        [
             accountId,
-            accountNumber: m.account_number,
-            loanType: m.loan_type_description,
-            loanTerm: m.loan_term,
-            originationDate: m.origination_date,
-            originationPrincipal: m.origination_principal_amount,
-            maturityDate: m.maturity_date,
-            interestRate: m.interest_rate?.percentage,
-            interestRateType: m.interest_rate?.type,
-            propCity: m.property_address?.city,
-            propCountry: m.property_address?.country,
-            propPostal: m.property_address?.postal_code,
-            propRegion: m.property_address?.region,
-            propStreet: m.property_address?.street,
-            hasPmi: m.has_pmi,
-            hasPrepayPenalty: m.has_prepayment_penalty,
-            escrowBalance: m.escrow_balance,
-            currentLateFee: m.current_late_fee,
-            pastDueAmount: m.past_due_amount,
-            lastPaymentAmount: m.last_payment_amount,
-            lastPaymentDate: m.last_payment_date,
-            nextMonthlyPayment: m.next_monthly_payment,
-            nextPaymentDueDate: m.next_payment_due_date,
-            ytdInterest: m.ytd_interest_paid,
-            ytdPrincipal: m.ytd_principal_paid,
-        }
+            m.account_number,
+            m.loan_type_description,
+            m.loan_term,
+            m.origination_date,
+            m.origination_principal_amount,
+            m.maturity_date,
+            m.interest_rate?.percentage,
+            m.interest_rate?.type,
+            m.property_address?.city,
+            m.property_address?.country,
+            m.property_address?.postal_code,
+            m.property_address?.region,
+            m.property_address?.street,
+            m.has_pmi,
+            m.has_prepayment_penalty,
+            m.escrow_balance,
+            m.current_late_fee,
+            m.past_due_amount,
+            m.last_payment_amount,
+            m.last_payment_date,
+            m.next_monthly_payment,
+            m.next_payment_due_date,
+            m.ytd_interest_paid,
+            m.ytd_principal_paid,
+        ]
     );
 }
 
 async function updateMortgage(mortgageLiabilityId: number, m: MortgageLiability): Promise<void> {
     await executeQuery(
         `UPDATE liabilities_mortgage SET
-            account_number = @accountNumber, loan_type_description = @loanType, loan_term = @loanTerm,
-            origination_date = @originationDate, origination_principal_amount = @originationPrincipal,
-            maturity_date = @maturityDate,
-            interest_rate_percentage = @interestRate, interest_rate_type = @interestRateType,
-            property_address_city = @propCity, property_address_country = @propCountry,
-            property_address_postal_code = @propPostal, property_address_region = @propRegion,
-            property_address_street = @propStreet,
-            has_pmi = @hasPmi, has_prepayment_penalty = @hasPrepayPenalty, escrow_balance = @escrowBalance,
-            current_late_fee = @currentLateFee,
-            past_due_amount = @pastDueAmount,
-            last_payment_amount = @lastPaymentAmount, last_payment_date = @lastPaymentDate,
-            next_monthly_payment = @nextMonthlyPayment, next_payment_due_date = @nextPaymentDueDate,
-            ytd_interest_paid = @ytdInterest, ytd_principal_paid = @ytdPrincipal,
-            updated_at = GETDATE()
-        WHERE mortgage_liability_id = @mortgageLiabilityId`,
-        {
+            account_number = $1, loan_type_description = $2, loan_term = $3,
+            origination_date = $4, origination_principal_amount = $5,
+            maturity_date = $6,
+            interest_rate_percentage = $7, interest_rate_type = $8,
+            property_address_city = $9, property_address_country = $10,
+            property_address_postal_code = $11, property_address_region = $12,
+            property_address_street = $13,
+            has_pmi = $14, has_prepayment_penalty = $15, escrow_balance = $16,
+            current_late_fee = $17,
+            past_due_amount = $18,
+            last_payment_amount = $19, last_payment_date = $20,
+            next_monthly_payment = $21, next_payment_due_date = $22,
+            ytd_interest_paid = $23, ytd_principal_paid = $24,
+            updated_at = now()
+        WHERE mortgage_liability_id = $25`,
+        [
+            m.account_number,
+            m.loan_type_description,
+            m.loan_term,
+            m.origination_date,
+            m.origination_principal_amount,
+            m.maturity_date,
+            m.interest_rate?.percentage,
+            m.interest_rate?.type,
+            m.property_address?.city,
+            m.property_address?.country,
+            m.property_address?.postal_code,
+            m.property_address?.region,
+            m.property_address?.street,
+            m.has_pmi,
+            m.has_prepayment_penalty,
+            m.escrow_balance,
+            m.current_late_fee,
+            m.past_due_amount,
+            m.last_payment_amount,
+            m.last_payment_date,
+            m.next_monthly_payment,
+            m.next_payment_due_date,
+            m.ytd_interest_paid,
+            m.ytd_principal_paid,
             mortgageLiabilityId,
-            accountNumber: m.account_number,
-            loanType: m.loan_type_description,
-            loanTerm: m.loan_term,
-            originationDate: m.origination_date,
-            originationPrincipal: m.origination_principal_amount,
-            maturityDate: m.maturity_date,
-            interestRate: m.interest_rate?.percentage,
-            interestRateType: m.interest_rate?.type,
-            propCity: m.property_address?.city,
-            propCountry: m.property_address?.country,
-            propPostal: m.property_address?.postal_code,
-            propRegion: m.property_address?.region,
-            propStreet: m.property_address?.street,
-            hasPmi: m.has_pmi,
-            hasPrepayPenalty: m.has_prepayment_penalty,
-            escrowBalance: m.escrow_balance,
-            currentLateFee: m.current_late_fee,
-            pastDueAmount: m.past_due_amount,
-            lastPaymentAmount: m.last_payment_amount,
-            lastPaymentDate: m.last_payment_date,
-            nextMonthlyPayment: m.next_monthly_payment,
-            nextPaymentDueDate: m.next_payment_due_date,
-            ytdInterest: m.ytd_interest_paid,
-            ytdPrincipal: m.ytd_principal_paid,
-        }
+        ]
     );
 }
 
@@ -636,29 +633,26 @@ async function updateMortgage(mortgageLiabilityId: number, m: MortgageLiability)
 export async function archiveLiabilitiesForItem(itemId: number, reason: string): Promise<void> {
     // Credit
     await executeQuery(
-        `UPDATE lc SET lc.is_archived = 1, lc.archived_at = GETDATE(), lc.archive_reason = @reason
-         FROM liabilities_credit lc
-         JOIN accounts a ON lc.account_id = a.account_id
-         WHERE a.item_id = @itemId AND lc.is_archived = 0`,
-        { itemId, reason }
+        `UPDATE liabilities_credit lc SET is_archived = true, archived_at = now(), archive_reason = $1
+         FROM accounts a
+         WHERE lc.account_id = a.account_id AND a.item_id = $2 AND lc.is_archived = false`,
+        [reason, itemId]
     );
 
     // Student
     await executeQuery(
-        `UPDATE ls SET ls.is_archived = 1, ls.archived_at = GETDATE(), ls.archive_reason = @reason
-         FROM liabilities_student ls
-         JOIN accounts a ON ls.account_id = a.account_id
-         WHERE a.item_id = @itemId AND ls.is_archived = 0`,
-        { itemId, reason }
+        `UPDATE liabilities_student ls SET is_archived = true, archived_at = now(), archive_reason = $1
+         FROM accounts a
+         WHERE ls.account_id = a.account_id AND a.item_id = $2 AND ls.is_archived = false`,
+        [reason, itemId]
     );
 
     // Mortgage
     await executeQuery(
-        `UPDATE lm SET lm.is_archived = 1, lm.archived_at = GETDATE(), lm.archive_reason = @reason
-         FROM liabilities_mortgage lm
-         JOIN accounts a ON lm.account_id = a.account_id
-         WHERE a.item_id = @itemId AND lm.is_archived = 0`,
-        { itemId, reason }
+        `UPDATE liabilities_mortgage lm SET is_archived = true, archived_at = now(), archive_reason = $1
+         FROM accounts a
+         WHERE lm.account_id = a.account_id AND a.item_id = $2 AND lm.is_archived = false`,
+        [reason, itemId]
     );
 }
 
@@ -668,23 +662,22 @@ export async function archiveLiabilitiesForItem(itemId: number, reason: string):
 export async function archiveLiabilitiesForAccounts(accountIds: number[], reason: string): Promise<void> {
     if (accountIds.length === 0) return;
     
-    const idList = accountIds.join(',');
 
     await executeQuery(
-        `UPDATE liabilities_credit SET is_archived = 1, archived_at = GETDATE(), archive_reason = @reason
-         WHERE account_id IN (${idList}) AND is_archived = 0`,
-        { reason }
+        `UPDATE liabilities_credit SET is_archived = true, archived_at = now(), archive_reason = $1
+         WHERE account_id = ANY($2::integer[]) AND is_archived = false`,
+        [reason, accountIds]
     );
 
     await executeQuery(
-        `UPDATE liabilities_student SET is_archived = 1, archived_at = GETDATE(), archive_reason = @reason
-         WHERE account_id IN (${idList}) AND is_archived = 0`,
-        { reason }
+        `UPDATE liabilities_student SET is_archived = true, archived_at = now(), archive_reason = $1
+         WHERE account_id = ANY($2::integer[]) AND is_archived = false`,
+        [reason, accountIds]
     );
 
     await executeQuery(
-        `UPDATE liabilities_mortgage SET is_archived = 1, archived_at = GETDATE(), archive_reason = @reason
-         WHERE account_id IN (${idList}) AND is_archived = 0`,
-        { reason }
+        `UPDATE liabilities_mortgage SET is_archived = true, archived_at = now(), archive_reason = $1
+         WHERE account_id = ANY($2::integer[]) AND is_archived = false`,
+        [reason, accountIds]
     );
 }
