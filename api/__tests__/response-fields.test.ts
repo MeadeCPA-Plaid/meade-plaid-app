@@ -5,6 +5,7 @@ import clientItems from '../client-items';
 import documents from '../documents';
 import investments from '../investments';
 import investmentsSync from '../investments-sync';
+import { syncInvestmentsForItem } from '../shared/investments-sync-service';
 import liabilities from '../liabilities';
 import sessions from '../link-sessions';
 import link from '../plaid-link-token';
@@ -35,7 +36,7 @@ jest.mock('../shared/plaid-client', () => ({
     createLinkToken: () => ({ hosted_link_url: 'example', expiration: 'tomorrow', link_token: 'internal' }),
 }));
 jest.mock('../shared/webhook-verification', () => ({ verifyPlaidWebhook: jest.fn() }));
-jest.mock('../shared/investments-sync-service', () => ({ syncInvestmentsForItem: () => ({ success: true }) }));
+jest.mock('../shared/investments-sync-service', () => ({ syncInvestmentsForItem: jest.fn(() => ({ success: true })) }));
 jest.mock('../shared/transaction-sync-service', () => ({
     syncTransactionsForItem: () => ({ success: true, added: 2, modified: 1, removed: 0 }),
     getItemsWithPendingSyncUpdates: jest.fn(),
@@ -229,6 +230,16 @@ test('sync and refresh acknowledgments', async () => {
     rows({ status: 'active' });
     expect(await call(investmentsSync, 'POST', { itemId: '1' })).toEqual({});
 });
+
+test.each(['PRODUCTS_NOT_SUPPORTED', 'ADDITIONAL_CONSENT_REQUIRED', 'PRODUCT_NOT_READY'])(
+    'manual investments sync reports unavailable for %s', async code => {
+        rows({ status: 'active' });
+        (syncInvestmentsForItem as jest.Mock).mockResolvedValueOnce({ success: false, error: code });
+        expect(await call(investmentsSync, 'POST', { itemId: '1' })).toEqual({
+            available: false, message: 'Investment data is not available.', code,
+        });
+    }
+);
 
 test('webhook acknowledges new and duplicate events', async () => {
     const event = { webhook_type: 'TEST', webhook_code: 'TEST' };

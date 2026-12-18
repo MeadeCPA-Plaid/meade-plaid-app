@@ -139,6 +139,23 @@ export async function createPlaidUser(clientUserId: string): Promise<PlaidUserCr
 // Link Token Creation (UPDATED for Multi-Item)
 // ============================================================
 
+function getOptionalProducts(required: Products[]): Products[] {
+    const configured = process.env.PLAID_OPTIONAL_PRODUCTS ?? 'liabilities,investments';
+    const knownProducts = Object.values(Products);
+    const optional = new Set<Products>();
+    for (const entry of configured.split(',')) {
+        const name = entry.trim();
+        if (!name) continue;
+        const product = knownProducts.find(product => product === name);
+        if (!product) {
+            console.warn('Ignoring unknown product in PLAID_OPTIONAL_PRODUCTS');
+        } else if (!required.includes(product)) {
+            optional.add(product);
+        }
+    }
+    return [...optional];
+}
+
 /**
  * Options for creating a link token
  */
@@ -220,20 +237,6 @@ export async function createLinkToken(
 ): Promise<LinkTokenCreateResponse> {
     const client = getPlaidClient();
 
-    // PRODUCTS CONFIGURATION:
-    // - products: REQUIRED products (institution MUST support these)
-    // - optional_products: Nice-to-have (retrieved if supported, no error if not)
-    //
-    // Using Transactions as required, Liabilities/Investments as optional
-    // prevents "Connectivity not supported" errors for institutions that
-    // don't support all products.
-    //
-    // See: https://plaid.com/docs/link/troubleshooting/#connectivity-not-supported
-    const products = options.products || [Products.Transactions];
-    
-    // Optional products - retrieved if the institution supports them
-    const optionalProducts = [Products.Liabilities, Products.Investments];
-
     // Build the request
     const request: LinkTokenCreateRequest = {
         client_name: 'Meade CPA',
@@ -273,12 +276,12 @@ export async function createLinkToken(
         // - Specify optional_products (retrieved if supported)
         // - Enable multi-item if plaidUserId provided
         // ============================================================
-        request.products = products;
+        request.products = options.products || [Products.Transactions];
         request.transactions = { days_requested: 730 };
         
         // Add optional products - these won't cause "Connectivity not supported"
         // if the institution doesn't support them
-        (request as any).optional_products = optionalProducts;
+        request.optional_products = getOptionalProducts(request.products);
         
         // MULTI-ITEM LINK (Per Plaid API documentation)
         // Requirements:
