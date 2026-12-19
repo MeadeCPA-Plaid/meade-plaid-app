@@ -45,6 +45,7 @@ This page describes the setup without secrets or account identifiers.
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Used to verify the Cloudflare Access token. |
 | `MASTER_KEY_FILE` | Where the master key file is. |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Plaid credentials and environment (`sandbox` or `production`). |
+| `PLAID_OPTIONAL_PRODUCTS` | Optional products for new bank links, as comma-separated lowercase Plaid names. Set to `liabilities` in production. If omitted, the default is `liabilities,investments`. An empty value requests none. Unknown names are ignored with a warning. Transactions remains required. |
 | `PLAID_WEBHOOK_URL` | Address Plaid sends webhooks to. Required. |
 | `PLAID_REDIRECT_URI_BASE` | Site address used for the link-complete page. Required. |
 | `UPLOAD_SIGNING_KEY` | Signs upload links. |
